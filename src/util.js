@@ -18,6 +18,14 @@ export function rng(seed) {
   };
 }
 
+// A steady random number for any whole number, negative ones included.
+export function hash(i, salt = 0) {
+  let h = Math.imul(i ^ Math.imul(salt + 1, 0x9e3779b1), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+export const mod = (a, n) => ((a % n) + n) % n;
+
 const TABLE = new Float32Array(65536);
 { const r = rng(77); for (let i = 0; i < TABLE.length; i++) TABLE[i] = r(); }
 const cell = (x, y) => TABLE[((x & 255) << 8) | (y & 255)];

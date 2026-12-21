@@ -49,7 +49,7 @@ export function pose({ x, y, F, flip, theta, pull, follow = 0, breath = 0 }) {
   };
 }
 
-function limb(c, a, b, ra, rb) {
+export function limb(c, a, b, ra, rb) {
   const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
   c.moveTo(a[0] + Math.cos(t + Math.PI / 2) * ra, a[1] + Math.sin(t + Math.PI / 2) * ra);
   c.arc(a[0], a[1], ra, t + Math.PI / 2, t + Math.PI * 1.5);
@@ -123,7 +123,7 @@ function quiver(c) {
   c.restore();
 }
 
-function bow(c, p, buzz) {
+export function bow(c, p, buzz) {
   const { grip, dir, perp, pull } = p;
   const at = (f, s) => [grip[0] + dir[0] * f + perp[0] * s, grip[1] + dir[1] * f + perp[1] * s];
   const back = 0.115 + pull * 0.085, tall = 0.43 - pull * 0.035;

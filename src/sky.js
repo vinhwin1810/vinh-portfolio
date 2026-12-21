@@ -1,5 +1,5 @@
 // The sky: a painted backdrop, stars drawn one by one, and cloud.
-import { TAU, clamp, lerp, smooth, rng, fbm, canvas, hex, rgba } from './util.js';
+import { TAU, clamp, lerp, smooth, mod, rng, fbm, canvas, hex, rgba } from './util.js';
 
 const SKY_RATE = 0.45;   // the backdrop moves at this share of the camera
 const SCALE = 3;         // the backdrop is painted at a third of the size
@@ -77,8 +77,8 @@ function buildStars(W, H, travel) {
   const layers = [
     { rate: 0.45, density: 1 / 620, min: 0.6, max: 1.25, near: 0.25 },
     { rate: 0.45, density: 1 / 170, min: 0.5, max: 1.0, near: 0.25, dust: true },
-    { rate: 0.60, density: 1 / 3000, min: 1.0, max: 1.9, near: 0.6 },
-    { rate: 0.80, density: 1 / 15000, min: 1.6, max: 2.8, near: 1 },
+    { rate: 0.60, density: 1 / 3000, min: 1.0, max: 1.9, near: 0.6, slide: 0.012 },
+    { rate: 0.80, density: 1 / 15000, min: 1.6, max: 2.8, near: 1, slide: 0.03 },
   ];
   for (const L of layers) {
     const tall = H + travel * L.rate;
@@ -93,7 +93,7 @@ function buildStars(W, H, travel) {
       const keep = L.dust ? 1 : (0.34 + 0.85 * band(x / H, v, W / H)) * smooth(0.27, 0.55, v);
       if (r() > keep) continue;
       stars.push({
-        x, y: H - up, rate: L.rate, near: L.near,
+        x, y: H - up, rate: L.rate, near: L.near, slide: L.slide || 0,
         size: lerp(L.min, L.max, Math.pow(r(), 2.6)),
         a: lerp(0.4, 1, r()),
         speed: lerp(0.5, 2.6, r()), phase: r() * TAU,
@@ -126,7 +126,8 @@ export function drawSky(ctx, sky, f) {
   for (const s of stars) {
     let y = s.y + f.cam * s.rate + f.my * -4 * s.near;
     if (y < -20 || y > H + 20) continue;
-    let x = s.x + f.mx * -9 * s.near;
+    // Near stars drift as you run, and come back round on the other side.
+    let x = (s.slide ? mod(s.x - f.camX * s.slide + 20, W + 40) - 20 : s.x) + f.mx * -9 * s.near;
     if (f.wave) {
       // A blast shoves the stars it passes.
       const dx = x - f.wave.x, dy = y - f.wave.y, d = Math.hypot(dx, dy) || 1;

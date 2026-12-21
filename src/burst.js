@@ -54,7 +54,7 @@ export function drawBurstBack(ctx, b) {
   ctx.fillStyle = route.light; star(ctx, SHAPES[2], x, y, H * 0.21 * easeOutExpo((t - 0.06) / 0.7), t * 0.9);
 }
 
-function bit(ctx, x, y, s, a) {
+export function bit(ctx, x, y, s, a) {
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
     const r = i % 2 ? s * 0.34 : s, k = a + (i * TAU) / 8;
@@ -103,5 +103,36 @@ export function drawBurstFront(ctx, b) {
     const size = cover * 2.1;
     ctx.fillStyle = route.light; star(ctx, SHAPES[2], x, y, size * easeIn(f * 1.22), f * 0.5);
     ctx.fillStyle = route.color; star(ctx, SHAPES[1], x, y, size * easeIn(f), 0.7 - f * 0.7);
+  }
+}
+
+// A burst that opens and shuts again. Used when somebody changes shape: the
+// screen stays, the person does not.
+export function makePop(route, x, y, R, extra = []) {
+  const r = rng((x * 13 + y * 7) | 0), bits = [];
+  for (let i = 0; i < 46; i++) {
+    const a = r() * TAU, v = lerp(0.8, 3.4, r()) * R;
+    bits.push({ vx: Math.cos(a) * v, vy: Math.sin(a) * v - R * 0.9, s: R * lerp(0.025, 0.075, r()), spin: lerp(-9, 9, r()), color: [route.light, route.color, route.deep, ...extra][i % (3 + extra.length)] });
+  }
+  return { route, x, y, R, t: 0, life: 0.95, bits };
+}
+
+export function drawPop(ctx, p) {
+  const { x, y, R, route, t } = p, open = (d) => easeOutExpo((t - d) / 0.36) * (1 - easeIn((t - 0.24 - d) / 0.36));
+  const g = open(0), q = R * 2.4 * g;
+  if (g > 0) {
+    ctx.globalAlpha = 0.85; ctx.drawImage(glow(route.color), x - q, y - q, q * 2, q * 2); ctx.globalAlpha = 1;
+    ctx.fillStyle = route.deep; star(ctx, SHAPES[0], x, y, R * g, t * 1.1);
+    ctx.fillStyle = route.color; star(ctx, SHAPES[1], x, y, R * 0.74 * Math.max(0, open(0.03)), -t * 1.3);
+    ctx.fillStyle = route.light; star(ctx, SHAPES[2], x, y, R * 0.45 * Math.max(0, open(0.06)), t * 1.6);
+  }
+  if (t < 0.45) {
+    ctx.strokeStyle = rgba(route.light, 0.9 * (1 - t / 0.45)); ctx.lineWidth = Math.max(0.5, 6 * (1 - t / 0.45));
+    ctx.beginPath(); ctx.arc(x, y, R * 1.9 * easeOut(t / 0.45), 0, TAU); ctx.stroke();
+  }
+  const drag = (1 - Math.exp(-2.6 * t)) / 2.6;
+  for (const b of p.bits) {
+    ctx.fillStyle = b.color;
+    bit(ctx, x + b.vx * drag, y + b.vy * drag + 2.3 * R * t * t, b.s * (1 - easeIn(t / p.life)), b.spin * t);
   }
 }

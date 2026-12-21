@@ -97,6 +97,71 @@ h1, h2, p { margin: 0; }
   text-wrap: pretty;
 }
 
+/* Letters move one by one when an arrow hits them. */
+#intro h1 { white-space: nowrap; }
+.letter, #hint span { display: inline-block; will-change: transform; }
+
+/* ---- playing as the small one ------------------------------------------- */
+
+#keys, #pad { position: absolute; opacity: 0; visibility: hidden; transition: opacity 240ms var(--ease-out), visibility 0s 240ms; }
+.is-kid #keys, .is-kid #pad { opacity: 1; visibility: visible; transition-delay: 0s; }
+
+#keys {
+  left: 50%;
+  top: calc(100svh - 3.4rem);
+  display: flex;
+  gap: 1.75rem;
+  translate: -50% 0;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 2rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#keys span { display: flex; align-items: center; gap: 0.4rem; }
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border-radius: 0.4rem;
+  background: #1c2836;
+  box-shadow: 0 2px 0 #03060b;
+  color: var(--ink);
+  font: 600 0.875rem/1 var(--font);
+}
+kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2px); box-shadow: none; }
+
+#pad {
+  display: none;
+  inset: auto 0 auto 0;
+  top: calc(100svh - 5.25rem - env(safe-area-inset-bottom));
+  grid-template-columns: auto auto 1fr auto auto;
+  gap: 0.75rem;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+#pad button {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 1.2rem;
+  background: rgb(40 56 74 / 0.86);
+  color: var(--ink);
+  pointer-events: auto;
+  touch-action: none;
+}
+#pad button[data-key="slash"] { grid-column: 4; }
+#pad button.is-down { background: var(--accent); color: #2a1503; transform: scale(0.95); }
+#pad svg { width: 1.8rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (pointer: coarse) { #keys { display: none; } #pad { display: grid; } }
+@media (max-width: 860px) { #keys span:last-child { display: none; } #keys { gap: 1.1rem; font-size: 0.875rem; } }
+
 #constellation { position: absolute; inset: 0; pointer-events: none; }
 
 #constellation h2 {
