@@ -19,6 +19,7 @@ export const COPY = {
   miss: 'So close. Again.',
   manyMisses: 'Keep missing? Scroll. The stars hold still up there.',
   bounce: 'Ow. Aim at the stars, please.',
+  kid: 'Follow the lights.',
 };
 
 export const TUNING = {
@@ -35,6 +36,7 @@ export const TUNING = {
 export const KID = {
   size: 0.54,           // of the archer's height
   run: 0.56,
+  deep: 1.0,            // walking in and out of the screen
   gravity: 2.5,
   jump: 1.02,           // off the ground
   flap: 0.86,           // every press after that, as many as you like

@@ -13,7 +13,8 @@ const HAND = [0.14, -0.33];      // what the sword arm turns around
 /* ---- moving --------------------------------------------------------------- */
 
 export const makeKid = () => ({
-  vx: 0, vy: 0, ground: false, phase: 0, speed: 0, flap: 0, squash: 0, sv: 0, tilt: 0,
+  vx: 0, vy: 0, vz: 0, ground: false, view: 0, turn: 0,       // view: 1 from behind, 0 side on, -1 face on
+  phase: 0, speed: 0, flap: 0, squash: 0, sv: 0, tilt: 0,
   slash: null, combo: 0, idle: 0, dance: 0, blink: 2, joy: 0,
 });
 
@@ -32,16 +33,18 @@ export function slash(k, V) {
 // Sharp only in the middle of the swing.
 export const cutting = (k) => k.slash && k.slash.t > 0.03 && k.slash.t < SLASH * 0.8;
 
-// at: { x, y, flip }. solids: boxes to stand on and bump into. on: what to do about it.
+// at: { x, y, z, flip }. solids: boxes to stand on and bump into. on: what to do about it.
 export function stepKid(k, at, input, world, dt, on) {
-  const { V, F, height, solids } = world, run = KID.run * V;
+  const { V, U, F, height, solids } = world, run = KID.run * V, deep = KID.deep * U;
   k.vx = damp(k.vx, input.move * run, k.ground ? 13 : 6, dt);
+  k.vz = damp(k.vz, input.depth * deep, k.ground ? 11 : 6, dt);
   if (Math.abs(k.vx) < 2) k.vx = 0;
+  if (Math.abs(k.vz) < 2) k.vz = 0;
   if (input.move && !input.aiming) at.flip = Math.sign(input.move);
   k.vy = Math.min(k.vy + KID.gravity * V * dt, KID.fall * V);
 
   const wasGround = k.ground, foot = height(at.x) + 2;
-  at.x += k.vx * dt; at.y += k.vy * dt;
+  at.x += k.vx * dt; at.y += k.vy * dt; at.z += k.vz * dt;
   k.ground = false;
 
   const half = F * 0.24, tall = F * 0.92;
@@ -66,16 +69,20 @@ export function stepKid(k, at, input, world, dt, on) {
   const roof = tall + 10;
   if (at.y < roof) { at.y = roof; k.vy = Math.max(0, k.vy); }
 
-  k.speed = damp(k.speed, Math.abs(k.vx) / run, 14, dt);
-  k.phase += (k.vx * at.flip * dt * TAU) / (F * 1.25);
+  const side = Math.abs(k.vx) / run;
+  k.speed = damp(k.speed, Math.min(1, Math.hypot(side, k.vz / deep)), 14, dt);
+  k.phase += ((k.vx * at.flip + Math.abs(k.vz) * 0.7) * dt * TAU) / (F * 1.25);
+  // Turning round is a quick flip, like a paper figure.
+  const want = input.aiming || k.slash || (k.view > 0 && k.idle > 1.2) ? 0 : Math.abs(input.depth) > Math.abs(input.move) * 1.3 ? Math.sign(input.depth) : input.move ? 0 : k.view;
+  if (k.turn || want !== k.view) { k.turn += dt / 0.16; if (k.turn >= 0.5) k.view = want; if (k.turn >= 1) k.turn = 0; }
   k.flap = Math.max(0, k.flap - dt * 3.4);
   k.sv += (-420 * k.squash - 20 * k.sv) * dt; k.squash = clamp(k.squash + k.sv * dt, -0.3, 0.35);
-  k.tilt = damp(k.tilt, k.ground ? k.speed * 0.1 : clamp(k.vy / V, -0.9, 1) * 0.28, 9, dt);
+  k.tilt = damp(k.tilt, k.ground ? Math.min(1, side) * 0.1 : clamp(k.vy / V, -0.9, 1) * 0.28, 9, dt);
   if (k.slash && (k.slash.t += dt) > SLASH) k.slash = null;
   k.blink -= dt; if (k.blink < -0.13) k.blink = 1.6 + Math.random() * 3;
   k.joy = Math.max(0, k.joy - dt);
   // Leave it alone and it starts to dance.
-  k.idle = input.move || input.aiming || !k.ground ? 0 : k.idle + dt;
+  k.idle = input.move || input.depth || input.aiming || !k.ground ? 0 : k.idle + dt;
   k.dance = damp(k.dance, k.ground && (input.dance || k.idle > 4) ? 1 : 0, 8, dt);
 }
 const land = (k, v) => { k.sv = Math.min(7, 2 + v * 5); };
@@ -94,8 +101,15 @@ export function kidPose({ x, y, F, flip, theta, pull }) {
   };
 }
 
-function legs(c, k, sway) {
+function legs(c, k, sway, view) {
   for (const i of [1, 0]) {
+    if (view) {
+      // Seen along the way it runs: knees come up, feet stay under it.
+      const hip = [(i ? -1 : 1) * 0.075, -0.19], up = k.ground ? Math.max(0, Math.sin(k.phase + i * Math.PI)) * k.speed : (i ? 0.35 : 0.8);
+      const fy = -0.028 - up * 0.1 - Math.max(0, i ? -sway : sway) * 0.07 * k.dance, fx = hip[0] * (1 - up * 0.15);
+      c.beginPath(); limb(c, hip, [fx, fy], 0.062, 0.047); limb(c, [fx - 0.012, fy + 0.002], [fx + 0.012, fy + 0.002], 0.036, 0.036); c.fill();
+      continue;
+    }
     const p = k.phase + i * Math.PI, hip = [(i ? -1 : 1) * 0.065, -0.19];
     let fx = hip[0] + Math.sin(p) * 0.15 * k.speed, fy = -0.03 - Math.max(0, Math.cos(p)) * 0.1 * k.speed;
     if (!k.ground) { fx = hip[0] + (i ? -0.05 : 0.055); fy = (i ? -0.035 : -0.085) - k.flap * 0.03; }
@@ -124,11 +138,13 @@ function hood(c) {
   c.quadraticCurveTo(0, -0.375, -0.17, -0.42); c.closePath(); c.fill();
 }
 
-function face(c, k, dodge) {
+function face(c, k, dodge, view) {
   c.fillStyle = CAPE_IN;
+  if (view) c.translate(0.052, 0);
   for (const [a, b, d] of [[[-0.243, -0.975], [-0.235, -0.86], [-0.145, -0.915]], [[0.272, -0.962], [0.265, -0.86], [0.17, -0.912]]]) {
     c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.lineTo(...d); c.closePath(); c.fill();
   }
+  if (view) c.translate(-0.052, 0);
   c.fillStyle = FACE; c.beginPath(); c.ellipse(0.06, -0.625, 0.225, 0.175, 0, 0, TAU); c.fill();
   // Fringe
   c.fillStyle = '#3A2320'; c.beginPath(); c.moveTo(-0.168, -0.65);
@@ -167,6 +183,16 @@ function cape(c, k, t, still) {
   c.beginPath(); for (const p of [...up, mid, ...low.reverse()]) c.lineTo(...p); c.closePath(); c.fill();
 }
 
+// The cape from behind, or peeking out either side from the front.
+function mantle(c, k, t, still) {
+  const beat = Math.sin(clamp(k.flap) * Math.PI), air = k.ground ? 0 : 1, wave = still ? 0 : Math.sin(t * 9) * 0.012 * (0.5 + k.speed);
+  const w = 0.17 + k.speed * 0.035 + air * 0.04 + beat * 0.24, mid = -0.11 - k.speed * 0.05 - air * 0.05, tip = mid - beat * 0.2, n = 6;
+  c.beginPath(); c.moveTo(-0.1, -0.44); c.bezierCurveTo(-0.15, -0.4 - beat * 0.02, -w * 0.95, -0.33 - beat * 0.1, -w, tip);
+  // The hem: a few folds, and on a wing beat the corners go up first.
+  for (let i = 1; i < n; i++) { const q = i / n, out = Math.abs(q * 2 - 1); c.lineTo(lerp(-w, w, q), lerp(mid, tip, out * out) + (i % 2 ? 0 : -0.04) + (still ? 0 : Math.sin(t * 10 + i * 1.4) * 0.012 * (0.4 + k.speed)) + wave); }
+  c.lineTo(w, tip); c.bezierCurveTo(w * 0.95, -0.33 - beat * 0.1, 0.15, -0.4 - beat * 0.02, 0.1, -0.44); c.closePath(); c.fill();
+}
+
 function sword(c, hand, a, size = 1) {
   c.save(); c.translate(...hand); c.rotate(a); c.scale(size, size);
   c.fillStyle = STEEL; c.beginPath(); c.moveTo(0.06, -0.034); c.lineTo(0.56, -0.03); c.lineTo(0.66, 0.004); c.lineTo(0.56, 0.03); c.lineTo(0.06, 0.034); c.closePath(); c.fill();
@@ -199,6 +225,7 @@ function crescent(c, s) {
 }
 
 export function drawKid(ctx, p, k, { t, still, aiming, loaded = true, buzz = 0 }) {
+  const view = aiming || k.slash ? 0 : k.view, thin = k.turn ? Math.max(0.12, Math.abs(1 - 2 * k.turn)) : 1;
   const { F } = p, step = Math.sin(k.phase * 2), sway = still ? 0 : Math.sin(t * 7.5);
   const hop = k.dance * Math.abs(sway) * 0.07 + (k.ground ? Math.max(0, -step) * 0.035 * k.speed : 0);
   const breath = still ? 0 : Math.sin(t * 2.4) * 0.008;
@@ -209,7 +236,7 @@ export function drawKid(ctx, p, k, { t, still, aiming, loaded = true, buzz = 0 }
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.scale(F * p.flip * (1 + k.squash * 0.75), F * (1 - k.squash));
+  ctx.scale(F * p.flip * (1 + k.squash * 0.75) * thin, F * (1 - k.squash));
   ctx.translate(0, -hop); ctx.translate(0, -0.4); ctx.rotate(k.tilt + sway * 0.09 * k.dance); ctx.translate(0, 0.4);
   ctx.lineJoin = 'round';
 
@@ -219,6 +246,7 @@ export function drawKid(ctx, p, k, { t, still, aiming, loaded = true, buzz = 0 }
   if (k.slash) { blade = swing(k.slash); handF = [HAND[0] + Math.cos(blade) * 0.22, HAND[1] + Math.sin(blade) * 0.22]; handB = [-0.21, -0.27]; }
   else if (aiming) { handF = p.grip; handB = p.nock; }
   else if (!k.ground) { handF = [0.22, lerp(-0.42, -0.22, beat)]; handB = [-0.23, lerp(-0.44, -0.22, beat)]; }
+  else if (view) { const s = Math.sin(k.phase) * k.speed; handF = [0.175, -0.22 - Math.max(0, -s) * 0.09]; handB = [-0.175, -0.22 - Math.max(0, s) * 0.09]; handF[1] = lerp(handF[1], -0.42 - sway * 0.1, k.dance); handB[1] = lerp(handB[1], -0.42 + sway * 0.1, k.dance); }
   else {
     const s = Math.sin(k.phase) * k.speed;
     handF = [0.15 - s * 0.13, -0.215 - Math.abs(s) * 0.03]; handB = [-0.17 + s * 0.11, -0.215 - Math.abs(s) * 0.03];
@@ -227,19 +255,28 @@ export function drawKid(ctx, p, k, { t, still, aiming, loaded = true, buzz = 0 }
   }
   const nod = breath + (k.ground ? step * 0.012 * k.speed : 0);
   const shape = (body, top) => {
-    ctx.fillStyle = body; legs(ctx, k, sway); torso(ctx);
+    ctx.fillStyle = body; legs(ctx, k, sway, view); torso(ctx);
     ctx.beginPath(); limb(ctx, shB, handB, 0.05, 0.036); if (!aiming && !k.slash) limb(ctx, shF, handF, 0.05, 0.036); ctx.fill();
     ctx.save(); ctx.translate(0, nod); ctx.rotate(sway * 0.05 * k.dance); ctx.fillStyle = top; hood(ctx); ctx.restore();
   };
 
-  ctx.fillStyle = CAPE; cape(ctx, k, t, still);
+  ctx.fillStyle = view < 0 ? CAPE_IN : CAPE; if (view < 0) mantle(ctx, k, t, still); else if (!view) cape(ctx, k, t, still);
   // The sword rests across the back until it is needed.
-  if (!k.slash) sword(ctx, [-0.3, -0.5], 0.93, 0.82);
+  if (!k.slash && view <= 0) sword(ctx, [-0.3, -0.5], 0.93, 0.82);
   const e = 1.3 / F;
   ctx.save(); ctx.translate(e * p.flip, -e * 0.7); shape(RIM, RIM); ctx.restore();
   ctx.save(); ctx.translate(-e, 0); shape(RIM, RIM); ctx.restore();
   shape(BODY, HOOD);
-  ctx.save(); ctx.translate(0, nod); ctx.rotate(sway * 0.05 * k.dance); face(ctx, k, aiming ? 0.02 : clamp(k.speed * 0.015)); ctx.restore();
+  if (view > 0) {
+    // From behind: cape down the back, sword slung over it, the hood on top.
+    ctx.fillStyle = CAPE; mantle(ctx, k, t, still);
+    ctx.fillStyle = CAPE_IN; ctx.globalAlpha *= 0.55; ctx.beginPath(); ctx.moveTo(-0.012, -0.42); ctx.lineTo(-0.03, -0.17); ctx.lineTo(0.03, -0.17); ctx.lineTo(0.012, -0.42); ctx.closePath(); ctx.fill(); ctx.globalAlpha /= 0.55;
+    sword(ctx, [0.17, -0.47], 2.3, 0.72);
+    ctx.save(); ctx.translate(0, nod); ctx.rotate(sway * 0.05 * k.dance); ctx.fillStyle = HOOD; hood(ctx);
+    ctx.strokeStyle = 'rgba(120,146,170,0.32)'; ctx.lineWidth = 0.013; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0.012, -0.9); ctx.quadraticCurveTo(0.03, -0.68, 0.008, -0.47); ctx.stroke(); ctx.restore();
+  } else {
+    ctx.save(); ctx.translate(view < 0 ? -0.052 : 0, nod); ctx.rotate(sway * 0.05 * k.dance); face(ctx, k, aiming ? 0.02 : clamp(k.speed * 0.015) * (view ? 0 : 1), view); ctx.restore();
+  }
   ctx.fillStyle = CAPE; ctx.beginPath(); limb(ctx, [-0.12, -0.425], [0.13, -0.425], 0.04, 0.036); ctx.fill();
 
   if (aiming) {

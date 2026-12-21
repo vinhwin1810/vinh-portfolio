@@ -119,12 +119,12 @@ export function glow(color) {
 }
 
 export function drawSky(ctx, sky, f) {
-  const { W, H, back, tall, stars } = sky;
-  ctx.drawImage(back, f.mx * -5 - 6, H - tall + f.cam * SKY_RATE - 6 + f.my * -3, W + 12, tall + 12);
+  const { W, H, back, tall, stars } = sky, cam = f.cam - f.rise / SKY_RATE;   // the horizon coming up takes the sky with it
+  ctx.drawImage(back, f.mx * -5 - 6, H - tall + cam * SKY_RATE - 6 + f.my * -3, W + 12, tall + 12);
 
   let tint = -1;
   for (const s of stars) {
-    let y = s.y + f.cam * s.rate + f.my * -4 * s.near;
+    let y = s.y + cam * s.rate + f.my * -4 * s.near;
     if (y < -20 || y > H + 20) continue;
     // Near stars drift as you run, and come back round on the other side.
     let x = (s.slide ? mod(s.x - f.camX * s.slide + 20, W + 40) - 20 : s.x) + f.mx * -9 * s.near;

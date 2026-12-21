@@ -1,7 +1,8 @@
 import { ROUTES, FORMS, COPY, TUNING, KID } from './config.js';
 import { TAU, clamp, lerp, smooth, damp, rgba } from './util.js';
 import { buildSky, drawSky, buildClouds, drawCloud, glow } from './sky.js';
-import { buildGround, drawRidges, drawFront, drawNearGrass } from './ground.js';
+import { buildGround, lens, riseOf, drawRidges, drawLand, drawStop, drawNearGrass } from './ground.js';
+import { DOOR, WALL, TOP } from './places.js';
 import { pose, drawArcher, drawArrow } from './archer.js';
 import { makeKid, stepKid, flap, slash, cutting, kidPose, drawKid } from './kid.js';
 import { makeLetters } from './letters.js';
@@ -10,7 +11,7 @@ import { BURST, makeBurst, wave, shake, drawBurstBack, drawBurstFront, makePop, 
 const $ = (s) => document.querySelector(s);
 const root = $('#sky'), stage = $('#stage'), aimPad = $('#aim'), intro = $('#intro'), hint = $('#hint');
 const nav = $('#constellation'), navTitle = nav.querySelector('h2');
-const page = $('#page'), pageTitle = $('#page-title'), back = $('#back'), svh = $('#svh');
+const page = $('#page'), pageTitle = $('#page-title'), back = $('#back'), note = page.querySelector('p'), svh = $('#svh');
 const links = Object.fromEntries([...nav.querySelectorAll('a')].map((a) => [a.dataset.route, a]));
 const ctx = stage.getContext('2d', { alpha: false });
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -28,16 +29,27 @@ const S = {
   mode: 'sky',              // sky | burst | page | back
   form: memory.get() === 'kid' ? 'kid' : 'archer',
   t: 0, cam: 0, vel: 0, camX: 0, mx: 0, my: 0, tmx: 0, tmy: 0,
-  x: 0, y: 0, vy: 0,        // where the feet are, in the world
+  x: 0, y: 0, z: 0, vy: 0,  // where the feet are, in the world. z goes into the screen
+  camZ: 0, lift: 0, lens: null, inside: null,
   kid: makeKid(), morph: null,
   theta: 0.5, flip: 1, pull: 0, follow: 0, buzz: 0, reload: 0, demo: 0,
   drag: null, flying: [], stuck: [], targets: [], nextStar: 0.9, order: 0,
   misses: 0, shots: 0, touched: false, burst: null, streak: null, nextStreak: 6, dim: 0,
   pops: [], sparks: [], jolt: 0,
 };
-const input = { left: false, right: false, down: false, wheel: 0, wheelFor: 0 };
+const input = { left: false, right: false, up: false, down: false, wheel: 0, wheelFor: 0, sx: 0, sz: 0 };
 const isKid = () => S.form === 'kid';
 const tallness = () => (isKid() ? L.F * KID.size : L.F);
+// The archer keeps the plain side view on the first hill. Everybody else walks in depth.
+const atHome = () => Math.abs(S.z) < L.ground.U * 0.5 && Math.abs(S.x - L.ax) < L.W;
+const wantLift = () => (isKid() || !atHome() ? 1 : 0);
+const look = () => { S.lens = lens(L.ground, S); };
+const onScreen = (x, y, z = S.z) => S.lens.at(x, y, z);
+// Draw in world coordinates at one depth.
+function plane(z, fn, cam = S.cam) {
+  const { cx, hy } = S.lens, k = S.lens.scale(z);
+  ctx.save(); ctx.translate(cx * (1 - k) - S.camX * k, hy * (1 - k) + cam); ctx.scale(k, k); fn(); ctx.restore();
+}
 
 /* ---- layout --------------------------------------------------------------- */
 
@@ -50,7 +62,7 @@ function layout() {
   const ax = W * 0.36;
   const F = clamp(Math.min(V * 0.215, W * 0.36), 96, 215);
   const travel = H * TUNING.travel;
-  const ground = buildGround(ctx, W, H, V, ax);
+  const ground = buildGround(ctx, W, H, V, ax, F);
   const ay = ground.height(ax) + 2;
   const reach = clamp(Math.min(W, V) * 0.26, 96, 190);
 
@@ -73,12 +85,16 @@ function layout() {
   ];
   const lines = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [4, 5], [5, 2], [2, 6]];
 
-  // Keep everybody where they were, measured from the starting knoll.
-  const shift = L ? ax - L.ax : ax;
-  S.x += shift;
+  // Keep everybody where they were, measured from the starting knoll, or from
+  // the trail once they have set off.
+  const old = L, k = old ? ground.U / old.ground.U : 1, z = S.z * k, away = old && Math.abs(z) > ground.U * 0.5;
+  const shift = old ? ax - old.ax : ax;
+  S.x = away ? ground.trail(z) + (S.x - old.ground.trail(S.z)) * k : S.x + shift;
   L = { W, H, V, dpr, tall, ax, F, travel, ground, reach, gravity, speed, nodes, lines, sky: buildSky(W, H, travel), clouds: buildClouds(W, H) };
-  S.y = ground.height(S.x) + 2; S.camX = S.x - ax;
-  S.stuck = S.stuck.map((a) => ({ ...a, x: a.x + shift, y: ground.height(a.x + shift) }));
+  S.z = S.camZ = z; S.y = ground.height(S.x, z) + 2; S.camX = S.x - (isKid() ? W * 0.48 : ax);
+  if (!old) S.lift = wantLift();
+  S.stuck = away || k !== 1 ? [] : S.stuck.map((a) => ({ ...a, x: a.x + shift, y: ground.height(a.x + shift, a.z) }));
+  look();
   S.targets.length = S.flying.length = S.pops.length = S.sparks.length = 0; S.nextStar = Math.min(S.nextStar, S.t + 0.6);
   measure();
 }
@@ -109,16 +125,16 @@ function spawn() {
     if (!S.targets.some((s) => s.route === k)) route = k;
   }
   if (!route) return;
-  const half = labelWidth(route) / 2, edge = Math.max(half + 14, W * 0.06), chest = S.y - tallness() * 0.8, sx0 = S.x - S.camX;
+  const half = labelWidth(route) / 2, edge = Math.max(half + 14, W * 0.06), me = onScreen(S.x, S.y - tallness() * 0.8), chest = me.y, sx0 = me.x;
   // Out running, they turn up ahead of you.
   const lead = kid ? clamp(S.kid.vx / (V * KID.run), -1, 1) * W * 0.4 : 0;
   for (let i = 0; i < 120; i++) {
     const sx = lerp(edge, W - edge, random()) + lead, x = sx + S.camX;
-    const y = lerp(V * 0.11, V * (L.tall ? 0.56 : 0.60), random());
-    if (x + half > copy.left && x - half < copy.right && y < copy.bottom) continue;
+    const y = lerp(V * 0.11, V * (kid || S.lift > 0.5 ? 0.38 : L.tall ? 0.56 : 0.60), random());
+    if (nearWords(S.z) && x + half > copy.left && x - half < copy.right && y < copy.bottom) continue;
     // The very first one goes where he is already looking.
     if (!kid && sx < sx0 && (S.order < 2 || random() < 0.6)) continue;
-    if (Math.hypot(sx - sx0, y - chest) < V * (kid ? 0.2 : 0.24)) continue;
+    if (Math.hypot(sx - sx0, y - chest) < V * (kid ? 0.18 : 0.24)) continue;
     if (S.targets.some((s) => Math.abs(s.y - y) < 96 && Math.abs(s.x - x) < s.half + half + 24)) continue;
     S.targets.push({ route, x, y, half, born: S.t, life: kid ? KID.starLife : TUNING.starLife, seed: random() * 9, shy: 0, vx: (random() - 0.5) * 9, vy: (random() - 0.5) * 5 });
     return;
@@ -173,7 +189,7 @@ function drawTargets() {
 // An arrow or a blade reached a star.
 function strike(s) {
   S.misses = 0; S.kid.joy = 1.2;
-  if (s.route.to) changeInto(s.route, s.x, s.y);
+  if (s.route.to) changeInto(s.route, s.x - S.camX, s.y);
   else open(s.route, s.x - S.camX, s.y + S.cam);
 }
 
@@ -187,7 +203,7 @@ function changeInto(route, x, y) {
   S.morph = { route, t: 0, x, y, done: false };
   S.targets = S.targets.filter((s) => !s.route.to);
   S.flying.length = 0;
-  if (!calm.matches) S.pops.push(makePop(route, x, y, L.V * 0.16));
+  if (!calm.matches) S.pops.push({ ...makePop(route, x, y, L.V * 0.16), sky: true });
 }
 
 function stepMorph(dt) {
@@ -196,11 +212,11 @@ function stepMorph(dt) {
   if (!m.done && m.t >= (calm.matches ? 0.22 : COMET)) {
     m.done = true;
     const mid = S.y - tallness() * 0.5;
-    if (!calm.matches) { S.pops.push(makePop(m.route, S.x, mid, L.V * 0.30, ['#0B131F', '#C9503A'])); S.jolt = 1; letters.hit(S.x, mid, 0, -160); }
+    if (!calm.matches) { S.pops.push({ ...makePop(m.route, S.x, mid, L.V * 0.30, ['#0B131F', '#C9503A']), z: S.z }); S.jolt = 1; if (nearWords(S.z)) letters.hit(S.x, mid, 0, -160); }
     S.form = m.route.to; memory.set(S.form);
     S.kid = makeKid(); S.pull = S.follow = S.reload = 0; S.vy = 0;
     if (isKid()) { S.kid.vy = -KID.jump * 0.85 * L.V; S.kid.joy = 1.6; S.kid.flap = 1; }
-    S.nextStar = S.t + 1.4; say(COPY.hint);
+    S.nextStar = S.t + 1.4; say(isKid() ? COPY.kid : COPY.hint);
   }
   if (m.t > COMET + 0.6) S.morph = null;
 }
@@ -208,8 +224,8 @@ function stepMorph(dt) {
 function drawComet() {
   const m = S.morph;
   if (!m || m.done || calm.matches) return;
-  const tx = S.x, ty = S.y - tallness() * 0.5, hx = (m.x + tx) / 2, hy = Math.min(m.y, ty) - L.V * 0.12;
-  const at = (k) => { const q = 1 - k; return [q * q * m.x + 2 * q * k * hx + k * k * tx - S.camX, q * q * m.y + 2 * q * k * hy + k * k * ty + S.cam]; };
+  const { x: tx, y: ty } = onScreen(S.x, S.y - tallness() * 0.5), hx = (m.x + tx) / 2, hy = Math.min(m.y, ty) - L.V * 0.12;
+  const at = (k) => { const q = 1 - k; return [q * q * m.x + 2 * q * k * hx + k * k * tx, q * q * m.y + 2 * q * k * hy + k * k * ty + S.cam]; };
   const k = Math.pow(clamp(m.t / COMET), 1.7);
   for (let i = 12; i >= 0; i--) {
     const [x, y] = at(Math.max(0, k - i * 0.022));
@@ -222,7 +238,7 @@ function drawComet() {
 /* ---- the shot ------------------------------------------------------------- */
 
 function aimed() {
-  const base = { x: S.x - S.camX, y: S.y + S.cam, F: tallness(), flip: S.flip, theta: S.theta, pull: S.pull };
+  const base = { x: S.x, y: S.y, F: tallness(), flip: S.flip, theta: S.theta, pull: S.pull };
   return isKid() ? kidPose(base) : pose({ ...base, follow: S.follow, breath: calm.matches ? 0 : Math.sin(S.t * 1.7) });
 }
 
@@ -240,10 +256,10 @@ function release() {
   const d = S.drag; S.drag = null;
   root.classList.remove('is-drawing');
   if (!d || !live()) return;
-  if (isKid() && !d.moved) { if (d.x !== S.x - S.camX) S.flip = d.x < S.x - S.camX ? -1 : 1; swing(); return; }
+  if (isKid() && !d.moved) { const at = onScreen(S.x, S.y).x; if (d.x !== at) S.flip = d.x < at ? -1 : 1; swing(); return; }
   if (S.pull < 0.14 || S.reload) { if (!S.reload && (d.moved || !S.shots)) say(COPY.tooShort); return; }
   const p = aimed(), v = launchVelocity(S.pull);
-  S.flying.push({ x: p.tip.x + S.camX, y: p.tip.y - S.cam, ...v, len: p.arrowLen, trail: [], spin: 0, ang: 0, safe: 0, knocks: 0 });
+  S.flying.push({ x: p.tip.x, y: p.tip.y, z: S.z, ...v, len: p.arrowLen, trail: [], spin: 0, ang: 0, safe: 0, knocks: 0 });
   S.shots++; S.pull = 0; S.follow = 1; S.buzz = 1; S.reload = isKid() ? 0.28 : 0.5;
 }
 
@@ -252,7 +268,7 @@ const hintLine = hint.firstElementChild;
 function say(text) {
   clearTimeout(hintTimer);
   if (hintLine.textContent === text) return;
-  hintLine.textContent = text; letters.measure();
+  hintLine.textContent = text; measure();
 }
 
 function step(a, dt) { a.vy += L.gravity * dt; a.x += a.vx * dt; a.y += a.vy * dt; }
@@ -264,12 +280,14 @@ const near = (px, py, ax, ay, bx, by) => {
 const starSize = () => Math.max(36, L.V * TUNING.hitRadius);
 // The headline slides a touch slower than the ground when the page scrolls.
 const lift = () => S.cam * 0.4;
+// The headline is a sign standing at the start of the trail.
+const nearWords = (z) => Math.abs(z) < L.ground.U * 0.14;
 
-function spray(x, y, n, speed, colors, up = 0) {
+function spray(x, y, n, speed, colors, up = 0, z = S.z) {
   if (calm.matches) return;
   for (let i = 0; i < n; i++) {
     const a = random() * TAU, v = speed * lerp(0.3, 1, random());
-    S.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, t: 0, life: lerp(0.3, 0.7, random()), s: lerp(2, 6, random()), c: colors[i % colors.length] });
+    S.sparks.push({ x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, t: 0, life: lerp(0.3, 0.7, random()), s: lerp(2, 6, random()), c: colors[i % colors.length] });
   }
 }
 const GOLD = ['#FFF3D6', '#FFC45E', '#F6EAD6'], DUST = ['#5B5560', '#8A6F68', '#FFE0B8'];
@@ -294,15 +312,15 @@ function ricochet(a, h) {
 function settle(a, y) {
   const s = Math.sin(a.ang), c = Math.cos(a.ang);
   if (a.spin && !a.hopped && a.vy > L.V * 0.35) {
-    a.hopped = true; a.y = y - 4; a.vy *= -0.32; a.vx *= 0.55; a.spin *= 0.6; spray(a.x, y, 5, 120, DUST, 60); return;
+    a.hopped = true; a.y = y - 4; a.vy *= -0.32; a.vx *= 0.55; a.spin *= 0.6; spray(a.x, y, 5, 120, DUST, 60, a.z); return;
   }
   a.done = true;
   // Point first, it sticks. Otherwise it lies where it fell.
-  if (!a.spin) S.stuck.push({ x: a.x, y: a.y, angle: Math.atan2(a.vy, a.vx), len: a.len, t: S.t });
-  else if (s > 0.45) S.stuck.push({ x: a.x + c * a.len * 0.4, y, angle: a.ang, len: a.len, t: S.t });
+  if (!a.spin) S.stuck.push({ x: a.x, y: a.y, z: a.z, angle: Math.atan2(a.vy, a.vx), len: a.len, t: S.t });
+  else if (s > 0.45) S.stuck.push({ x: a.x + c * a.len * 0.4, y, z: a.z, angle: a.ang, len: a.len, t: S.t });
   else {
-    const slope = Math.atan2(L.ground.height(a.x + 20) - L.ground.height(a.x - 20), 40), flip = c < 0;
-    S.stuck.push({ x: a.x + (flip ? -1 : 1) * a.len * 0.5, y: y - 3, angle: slope + (flip ? Math.PI : 0), len: a.len, t: -9, flat: true });
+    const slope = Math.atan2(L.ground.height(a.x + 20, a.z) - L.ground.height(a.x - 20, a.z), 40), flip = c < 0;
+    S.stuck.push({ x: a.x + (flip ? -1 : 1) * a.len * 0.5, y: y - 3, z: a.z, angle: slope + (flip ? Math.PI : 0), len: a.len, t: -9, flat: true });
   }
   if (S.stuck.length > 24) S.stuck.shift();
   missed(a.knocks > 0);
@@ -311,21 +329,24 @@ function settle(a, y) {
 function fly(dt) {
   const hitR = starSize();
   for (const a of S.flying) {
+    const land = L.ground.slice(a.z);
     for (let left = dt; left > 0 && !a.done; left -= 1 / 120) {
       const x = a.x, y = a.y, h = Math.min(left, 1 / 120);
       step(a, h);
       if (a.spin) a.ang += a.spin * h;
       a.safe -= h;
-      const wall = a.safe <= 0 && letters.cast(x, y + lift(), a.x, a.y + lift());
+      const wall = a.safe <= 0 && nearWords(a.z) && letters.cast(x, y + lift(), a.x, a.y + lift());
       if (wall) ricochet(a, wall);
+      // Stars have no depth: if it looks like a hit, it is one.
+      const p = onScreen(x, y, a.z), q = onScreen(a.x, a.y, a.z);
       for (const s of S.targets) {
         if (starAlpha(s) < 0.25) continue;
-        const d = near(s.x, s.y, x, y, a.x, a.y);
-        if (d < hitR) { a.done = true; S.flying = S.flying.filter((q) => !q.done); strike(s); return; }
+        const d = near(s.x - S.camX, s.y, p.x, p.y, q.x, q.y);
+        if (d < hitR) { a.done = true; S.flying = S.flying.filter((o) => !o.done); strike(s); return; }
         if (d < hitR * 2.2) s.shy = 1;
       }
-      const land = L.ground.height(a.x);
-      if (a.y > land + (a.spin ? -2 : 3)) settle(a, land);
+      const floor = land(a.x);
+      if (a.y > floor + (a.spin ? -2 : 3)) settle(a, floor);
       else if (Math.abs(a.x - S.x) > L.W * 3) a.done = true;
     }
     a.trail.push([a.x, a.y]); if (a.trail.length > 16) a.trail.shift();
@@ -342,15 +363,15 @@ function missed(bounced) {
 
 function drawGuide(p, v, a) {
   // Dots along the first part of the flight. Not all of it, or there is no game.
-  const g = { x: p.tip.x + S.camX, y: p.tip.y - S.cam, ...v };
+  const g = { x: p.tip.x, y: p.tip.y, ...v }, words = nearWords(S.z);
   ctx.fillStyle = '#FFEBCB';
   for (let i = 1; i <= 13; i++) {
     for (let k = 0; k < 5; k++) {
       const x = g.x, y = g.y; step(g, 0.0085);
-      if (letters.cast(x, y + lift(), g.x, g.y + lift())) { ctx.globalAlpha = 1; return; }
+      if (words && letters.cast(x, y + lift(), g.x, g.y + lift())) { ctx.globalAlpha = 1; return; }
     }
     ctx.globalAlpha = a * (1 - i / 14) * 0.95;
-    ctx.beginPath(); ctx.arc(g.x - S.camX, g.y + S.cam, lerp(3.2, 1.3, i / 13), 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(g.x, g.y, lerp(3.2, 1.3, i / 13), 0, TAU); ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
@@ -372,14 +393,15 @@ function swing() {
 function stepSlash() {
   const k = S.kid; if (!cutting(k)) return;
   const F = tallness(), cx = S.x + S.flip * F * 0.25, cy = S.y - F * 0.6, reach = F * 0.95;
+  const at = onScreen(cx, cy);
   for (const s of S.targets) {
-    if (starAlpha(s) > 0.25 && Math.hypot(s.x - cx, s.y - cy) < reach + starSize() * 0.8) {
+    if (starAlpha(s) > 0.25 && Math.hypot(s.x - S.camX - at.x, s.y - at.y) < reach * at.s + starSize() * 0.8) {
       // Freeze with the blade on the star, not halfway round.
-      k.slash.at = clamp(Math.atan2(s.y - cy, (s.x - cx) * S.flip), -1.9, 1); k.slash.hit = true;
+      k.slash.at = clamp(Math.atan2(s.y - at.y, (s.x - S.camX - at.x) * S.flip), -1.9, 1); k.slash.hit = true;
       strike(s); return;
     }
   }
-  if (k.slash.hit) return;
+  if (k.slash.hit || !nearWords(S.z)) return;
   const y = cy + lift();
   for (const b of letters.bodies) {
     const dx = cx - clamp(cx, b.l, b.r), dy = y - clamp(y, b.t, b.b);
@@ -392,25 +414,71 @@ function stepSlash() {
 }
 
 function stepBody(dt, playing) {
+  const { ground } = L, U = ground.U;
   if (!isKid()) {
-    const g = L.ground.height(S.x) + 2;
+    // Back on the first hill he finds his old spot.
+    if (S.z && atHome()) S.z = Math.abs(S.z) < 1 ? 0 : damp(S.z, 0, 5, dt);
+    const g = ground.height(S.x, S.z) + 2;
     if (S.y < g) { S.vy += L.gravity * 1.6 * dt; S.y = Math.min(g, S.y + S.vy * dt); if (S.y === g) { spray(S.x, g, 9, 170, DUST, 40); S.jolt = Math.max(S.jolt, 0.3); S.vy = 0; } }
+    else S.y = g;
     return;
   }
-  const k = S.kid, move = playing ? clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.wheel, -1, 1) : 0;
-  const dy = lift(), solids = S.x < L.copy.right + 200 ? letters.bodies.map((b) => ({ l: b.l, r: b.r, t: b.t - dy, b: b.b - dy })) : [];
-  stepKid(k, S, { move, aiming: !!S.drag?.moved, dance: playing && input.down }, { V: L.V, F: tallness(), height: L.ground.height, solids }, dt, {
+  if (S.inside !== null) return;
+  const k = S.kid, z0 = S.z, st = ground.stop(Math.floor(S.z / ground.gap));
+  let move = playing ? clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.wheel + input.sx, -1, 1) : 0;
+  let depth = playing ? clamp((input.up ? 1 : 0) - (input.down ? 1 : 0) + input.sz, -1, 1) : 0;
+  const both = Math.hypot(move, depth); if (both > 1) { move /= both; depth /= both; }
+  const dy = lift(), solids = nearWords(S.z) && S.x < L.copy.right + 200 ? letters.bodies.map((b) => ({ l: b.l, r: b.r, t: b.t - dy, b: b.b - dy })) : [];
+  stepKid(k, S, { move, depth, aiming: !!S.drag?.moved }, { V: L.V, U, F: tallness(), height: (x) => ground.height(x, S.z), solids }, dt, {
     bump: (s, vx, vy) => letters.hit(clamp(S.x, s.l, s.r), (vy < 0 ? s.b : s.t) + dy, vx * 0.7, clamp(vy, -900, 900) * 0.45),
     dust: (x, y, v) => spray(x, y, 4 + Math.round(v * 7), 90 + v * 110, DUST, 30),
   });
+
+  walls(st, z0, U);
+  if (S.inside !== null) return;
+  // Near the trail everything bends with it, so one key is enough to follow it
+  // and left or right only ever means off to that side. Close to a front door
+  // it leans that way instead.
+  if (depth) {
+    const off = S.x - ground.trail(z0), dx = st.x - S.x, ahead = st.z - S.z, straight = Math.abs(move) < 0.3, onTrail = Math.abs(off) < U * 0.14;
+    S.x += (ground.trail(S.z) - ground.trail(z0)) * (1 - smooth(U * 0.35, U * 0.8, Math.abs(off)));
+    if (straight && onTrail) S.x -= off * Math.min(1, 1.6 * dt);
+    else if (depth > 0 && ahead > 0 && ahead < U * 0.6 && Math.abs(dx) < U * 0.16 && (straight || move * dx > 0)) S.x += dx * Math.min(1, 6 * dt);
+  }
   // Bumping a star only startles it. It takes a blade or an arrow.
-  for (const s of S.targets) if (Math.hypot(s.x - S.x, s.y - (S.y - tallness() * 0.5)) < starSize() + tallness() * 0.2) s.shy = 1;
+  const at = onScreen(S.x, S.y - tallness() * 0.5);
+  for (const s of S.targets) if (Math.hypot(s.x - S.camX - at.x, s.y - at.y) < starSize() + tallness() * 0.2) s.shy = 1;
+}
+
+// The front of a building stops you, unless you walk in through the door.
+function walls(st, z0, U) {
+  const half = (WALL[st.route.id] || 0.17) * U, dx = Math.abs(S.x - st.x);
+  if (dx > half || S.y < st.y - (TOP[st.route.id] || 0.34) * U) return;
+  const front = st.z - U * 0.02, rear = st.z + U * 0.02;
+  if (z0 <= front && S.z > front) {
+    if (dx < DOOR * U * 1.35 && S.y > st.y - U * 0.14) { enter(st); return; }
+    S.z = front; S.kid.vz = 0;
+  } else if (z0 >= rear && S.z < rear) { S.z = rear; S.kid.vz = 0; }
+}
+
+function enter(st) {
+  S.kid.joy = 1.2;
+  const p = onScreen(st.x, st.y - 0.075 * L.ground.U, st.z);
+  open(st.route, p.x, p.y + S.cam);
+  S.inside = st.i;
+}
+
+// Out of the front door again, facing you.
+function leave() {
+  const st = L.ground.stop(S.inside);
+  S.inside = null; S.x = st.x; S.z = st.z - L.ground.U * 0.1; S.y = L.ground.height(S.x, S.z) + 2;
+  Object.assign(S.kid, { vx: 0, vz: 0, vy: -KID.jump * 0.55 * L.V, ground: false, view: -1, turn: 0, joy: 1.4, idle: 0 });
 }
 
 /* ---- input ---------------------------------------------------------------- */
 
 root.addEventListener('pointerdown', (e) => {
-  if (e.button || !live() || S.drag || e.target.closest('a, button')) return;
+  if (e.button || !live() || S.drag || e.target.closest('a, button, #stick')) return;
   if (e.pointerType !== 'mouse' && e.target !== aimPad) return;
   S.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, moved: false };
   S.touched = true;
@@ -430,7 +498,7 @@ root.addEventListener('pointerup', (e) => {
   release();
 });
 const cancel = () => { S.drag = null; root.classList.remove('is-drawing'); };
-const letGo = () => { cancel(); for (const k of ['left', 'right', 'down']) hold(k, false); };
+const letGo = () => { cancel(); for (const k of ['left', 'right', 'up', 'down']) hold(k, false); centre(); };
 root.addEventListener('pointercancel', cancel);
 addEventListener('blur', letGo);
 
@@ -446,8 +514,8 @@ function hold(key, on) { input[key] = on; show(key, on); }
 function lightUp(key) { show(key, true); setTimeout(() => show(key, false), 110); }
 
 const KEYS = {
-  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down',
-  Space: 'flap', ArrowUp: 'flap', KeyW: 'flap', KeyX: 'slash', KeyJ: 'slash', KeyK: 'slash',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'flap', KeyX: 'slash', KeyJ: 'slash', KeyK: 'slash',
 };
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
@@ -460,12 +528,30 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { const key = KEYS[e.code]; if (key in input) hold(key, false); });
 
-for (const b of $('#pad').children) {
-  const key = b.dataset.key;
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (key === 'flap') jump(); else if (key === 'slash') swing(); else hold(key, true); });
-  if (key in input) for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, () => hold(key, false));
+for (const b of $('#pad').querySelectorAll('button')) {
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.key === 'flap') jump(); else swing(); });
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+
+// The thumb stick: push it the way you want to walk.
+const stick = $('#stick'), knob = stick.firstElementChild;
+let thumb = null;
+function steer(x, y) {
+  const d = Math.hypot(x, y), k = d > 1 ? 1 / d : 1, far = clamp((d - 0.18) / 0.55), on = d ? far / d : 0;
+  input.sx = x * on; input.sz = -y * on;
+  knob.style.transform = `translate(${(x * k * 1.6).toFixed(2)}rem, ${(y * k * 1.6).toFixed(2)}rem)`;
+  stick.classList.toggle('is-down', thumb !== null);
+}
+function centre() { thumb = null; steer(0, 0); }
+function push(e) {
+  if (e.pointerId !== thumb) return;
+  const b = stick.getBoundingClientRect();
+  steer((e.clientX - b.left - b.width / 2) / (b.width * 0.4), (e.clientY - b.top - b.height / 2) / (b.height * 0.4));
+}
+stick.addEventListener('pointerdown', (e) => { if (thumb !== null || !live()) return; e.preventDefault(); thumb = e.pointerId; stick.setPointerCapture(e.pointerId); push(e); });
+stick.addEventListener('pointermove', push);
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(type, (e) => { if (e.pointerId === thumb) centre(); });
+stick.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // A sideways swipe on a trackpad walks too.
 addEventListener('wheel', (e) => {
@@ -489,6 +575,7 @@ function showPage(route, landing) {
   S.mode = 'page'; S.route = route;
   page.style.setProperty('--ground', route.color); page.style.setProperty('--page-ink', route.ink);
   pageTitle.textContent = route.label;
+  note.textContent = S.inside === null ? "Direct hit. This page isn't built yet." : "You found it. This page isn't built yet.";
   page.hidden = false; page.classList.toggle('is-landing', landing);
   root.inert = true; document.documentElement.style.overflow = 'hidden';
   document.title = route.label;
@@ -501,9 +588,10 @@ function hidePage() {
   S.burst = makeBurst(S.route, b ? b.x : L.W * 0.6, b ? b.y : L.V * 0.35, L.W, L.H, calm.matches);
   S.burst.mode = 'back';
   document.documentElement.style.overflow = ''; root.inert = false;
-  render(); page.hidden = true;
+  look(); render(); page.hidden = true;
   document.title = 'Shoot a star';
   S.nextStar = S.t + 0.9;
+  if (S.inside !== null) leave();
   // Give the keyboard somewhere to carry on from.
   (S.cam > L.V ? links[S.route.id] : root).focus({ preventScroll: true });
 }
@@ -597,10 +685,17 @@ function update(dt) {
   stepBody(dt, on);
   if (S.mode !== 'burst') {
     // The archer stands at a third. The small one gets room ahead of it.
-    const ahead = isKid() && !S.morph ? 0.46 - 0.11 * clamp(S.kid.vx / (V * KID.run), -1, 1) : 0.36;
-    S.camX = damp(S.camX, S.x - W * ahead, isKid() ? 3.4 : 2.6, dt);
+    const kid = isKid() && !S.morph, k = S.kid, { U } = L.ground, vz = k.vz / (U * KID.deep);
+    S.camX = damp(S.camX, S.x - W * (kid ? 0.48 - 0.12 * clamp(k.vx / (V * KID.run), -1, 1) : 0.36), isKid() ? 3.4 : 2.6, dt);
+    // Going in, the camera trails behind. Coming out, it backs off to leave room in front.
+    S.camZ = damp(S.camZ, S.z + (kid ? (vz > 0 ? 0.1 : 0.5) * vz * U : 0), 3.6, dt);
+    if (Math.abs(S.camZ - S.z) < 0.05) S.camZ = S.z;
+    const want = wantLift();
+    S.lift = still ? want : damp(S.lift, want, S.morph && !S.morph.done ? 0 : 2.3, dt);
+    if (Math.abs(S.lift - want) < 0.002) S.lift = want;
   }
-  if (S.mode === 'sky') { if (isKid() && on) stepSlash(); if (S.mode === 'sky' && !S.morph) fly(dt); }
+  look();
+  if (S.mode === 'sky') { if (isKid() && on && S.inside === null) stepSlash(); if (S.mode === 'sky' && !S.morph) fly(dt); }
   letters.step(dt, still);
 
   S.jolt = still ? 0 : Math.max(0, S.jolt - dt * 2.6);
@@ -646,24 +741,63 @@ function drawConstellation() {
 }
 
 function drawBody() {
-  const still = calm.matches, m = S.morph, p = aimed(), ready = live() && !S.reload;
-  if (S.drag?.moved && ready && S.pull > 0.05) drawGuide(p, launchVelocity(S.pull), smooth(0.05, 0.3, S.pull));
-  else if (S.demo > 0.05 && ready) drawGuide(p, launchVelocity(S.pull), S.demo * 0.7);
+  if (S.inside !== null) return;
+  const still = calm.matches, m = S.morph, p = aimed(), F = tallness();
   if (m && !still && m.done && m.t < COMET + HIDDEN) return;
   if (m && still) ctx.globalAlpha = Math.abs(clamp(m.t / 0.44) * 2 - 1);
   const buzz = S.buzz && S.follow ? Math.sin(S.t * 120) * 0.035 * S.buzz : 0;
-  if (isKid()) drawKid(ctx, p, S.kid, { t: S.t, still, aiming: !!S.drag?.moved || S.follow > 0.45, loaded: !S.reload, buzz });
-  else drawArcher(ctx, p, { t: S.t, still, buzz, loaded: !S.reload });
+  if (isKid()) {
+    // A pool of light on the ground shows where it will come down.
+    const g = L.ground.height(S.x, S.z), up = clamp((g - S.y) / (L.V * 0.5)), q = F * lerp(0.62, 0.36, up);
+    ctx.globalAlpha *= lerp(0.5, 0.3, up); ctx.drawImage(glow('#FFD9A8'), S.x - q, g - q * 0.2, q * 2, q * 0.5); ctx.globalAlpha = m && still ? ctx.globalAlpha : 1;
+    drawKid(ctx, p, S.kid, { t: S.t, still, aiming: !!S.drag?.moved || S.follow > 0.45, loaded: !S.reload, buzz });
+  } else drawArcher(ctx, p, { t: S.t, still, buzz, loaded: !S.reload });
   ctx.globalAlpha = 1;
+}
+
+function drawAim() {
+  if (S.inside !== null) return;
+  const ready = live() && !S.reload, p = aimed();
+  if (S.drag?.moved && ready && S.pull > 0.05) plane(S.z, () => drawGuide(p, launchVelocity(S.pull), smooth(0.05, 0.3, S.pull)));
+  else if (S.demo > 0.05 && ready) plane(S.z, () => drawGuide(p, launchVelocity(S.pull), S.demo * 0.7));
   drawHandle(ready);
+}
+
+function drawStuck(a) {
+  const age = S.t - a.t, wob = calm.matches || a.flat ? 0 : Math.exp(-age * 5) * Math.sin(age * 52) * 0.13;
+  if (a.flat) { drawArrow(ctx, a.x, a.y, a.angle, a.len, 0.75, '#D9B48C'); return; }
+  // Point in the ground: whatever is under the grass stays out of sight.
+  const deep = a.len * 0.18; ctx.save(); ctx.beginPath(); ctx.rect(a.x - 200, a.y - 400, 400, 402); ctx.clip();
+  drawArrow(ctx, a.x + Math.cos(a.angle) * deep, a.y + Math.sin(a.angle) * deep, a.angle + wob, a.len, 0.75, '#D9B48C'); ctx.restore();
+}
+
+// Its name over the roof, once you are close enough to read it.
+function drawSign(st, f) {
+  const p = onScreen(st.x, st.y - (TOP[st.route.id] || 0.34) * L.ground.U, st.z), a = smooth(0.3, 0.52, p.s) * (1 - smooth(1.35, 1.75, p.s)) * smooth(0.5, 1, S.lift) * (S.burst ? 0 : 1);
+  if (a <= 0) return;
+  const y = p.y - 22 * p.s - clamp(L.V * 0.027, 18, 25);
+  ctx.globalAlpha = a; ctx.font = labelFont(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(6,10,20,0.85)'; ctx.shadowBlur = 12 * L.dpr; ctx.fillStyle = '#F6EAD6'; ctx.fillText(st.route.label, p.x, y);
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+}
+
+function scenery(f) {
+  const { ground } = L, { U, D, gap } = ground, things = [];
+  if (S.lift > 0.004) for (let i = Math.floor((S.camZ - D * 0.6) / gap); (i + 0.5) * gap < S.camZ + D * 8.2; i++) {
+    const st = ground.stop(i), warm = isKid() ? 1 - smooth(U * 0.15, U * 0.8, Math.hypot(S.x - st.x, S.z - st.z)) : 0;
+    if (st.z > S.camZ - D * 0.6) things.push({ z: st.z, draw: () => { drawStop(ctx, ground, f, st, warm); drawSign(st, f); } });
+  }
+  for (const a of S.stuck) if (S.lens.scale(a.z) > 0.12 && a.z > S.camZ - D * 0.6) things.push({ z: a.z, draw: () => plane(a.z, () => drawStuck(a), 0) });
+  for (const p of S.pops) if (!p.sky) things.push({ z: p.z + 1, draw: () => plane(p.z, () => drawPop(ctx, p), 0) });
+  things.push({ z: S.z, draw: () => plane(S.z, drawBody, 0) });
+  return things;
 }
 
 function render() {
   const { W, H, dpr, ground } = L, still = calm.matches, b = S.burst;
   const j = shake(b) + S.jolt * S.jolt * 9;
   ctx.setTransform(dpr, 0, 0, dpr, j * Math.sin(S.t * 91) * dpr, j * Math.cos(S.t * 77) * dpr);
-  const f = { cam: S.cam, camX: S.camX, vel: still ? 0 : S.vel, t: S.t, mx: S.mx, my: S.my, still, wave: wave(b) };
-  const world = (fn) => { ctx.save(); ctx.translate(-S.camX, S.cam); fn(); ctx.restore(); };
+  const f = { cam: S.cam, camX: S.camX, vel: still ? 0 : S.vel, t: S.t, mx: S.mx, my: S.my, still, wave: wave(b), lift: S.lift, rise: riseOf(ground, S.lift), lens: S.lens, camZ: S.camZ, standZ: S.z, me: onScreen(S.x, S.y).x, small: tallness() * 0.35, foot: onScreen(S.x, ground.height(S.x, S.z), S.z).y };
 
   drawSky(ctx, L.sky, f);
   if (S.streak) {
@@ -674,37 +808,29 @@ function render() {
   }
   drawConstellation();
   drawTargets();
-  if (b) drawBurstBack(ctx, b);
+  for (const p of S.pops) if (p.sky) { ctx.save(); ctx.translate(0, S.cam); drawPop(ctx, p); ctx.restore(); }
+  // A blast in the sky goes off behind the hills. At a front door it does not.
+  const outside = S.inside === null;
+  if (b && outside) drawBurstBack(ctx, b);
   drawRidges(ctx, ground, f);
   drawCloud(ctx, L.clouds[0], W, H, S.cam, S.mx);
 
   if (S.cam < H) {
-    world(() => {
-      for (const a of S.stuck) {
-        const age = S.t - a.t, wob = still || a.flat ? 0 : Math.exp(-age * 5) * Math.sin(age * 52) * 0.13, deep = a.flat ? 0 : a.len * 0.18;
-        if (!a.flat) drawArrow(ctx, a.x + Math.cos(a.angle) * deep, a.y + Math.sin(a.angle) * deep, a.angle + wob, a.len, 0.75, '#D9B48C');
-      }
-    });
-    drawFront(ctx, ground, f);
-    world(() => {
-      for (const a of S.stuck) if (a.flat) drawArrow(ctx, a.x, a.y, a.angle, a.len, 0.75, '#D9B48C');
-      for (const p of S.pops) drawPop(ctx, p);
-    });
-    drawBody();
+    drawLand(ctx, ground, f, scenery(f));
+    if (b && !outside) drawBurstBack(ctx, b);
+    drawAim();
   }
 
-  world(() => {
-    for (const a of S.flying) {
-      for (let i = 1; i < a.trail.length; i++) {
-        const k = i / a.trail.length;
-        ctx.strokeStyle = rgba('#FFD9A0', k * 0.42); ctx.lineWidth = k * 3.4;
-        ctx.beginPath(); ctx.moveTo(...a.trail[i - 1]); ctx.lineTo(...a.trail[i]); ctx.stroke();
-      }
-      if (a.spin) drawArrow(ctx, a.x + Math.cos(a.ang) * a.len * 0.5, a.y + Math.sin(a.ang) * a.len * 0.5, a.ang, a.len);
-      else drawArrow(ctx, a.x, a.y, Math.atan2(a.vy, a.vx), a.len);
+  for (const a of S.flying) plane(a.z, () => {
+    for (let i = 1; i < a.trail.length; i++) {
+      const k = i / a.trail.length;
+      ctx.strokeStyle = rgba('#FFD9A0', k * 0.42); ctx.lineWidth = k * 3.4;
+      ctx.beginPath(); ctx.moveTo(...a.trail[i - 1]); ctx.lineTo(...a.trail[i]); ctx.stroke();
     }
-    for (const p of S.sparks) { ctx.fillStyle = p.c; bit(ctx, p.x, p.y, p.s * (1 - p.t / p.life), p.t * 6); }
+    if (a.spin) drawArrow(ctx, a.x + Math.cos(a.ang) * a.len * 0.5, a.y + Math.sin(a.ang) * a.len * 0.5, a.ang, a.len);
+    else drawArrow(ctx, a.x, a.y, Math.atan2(a.vy, a.vx), a.len);
   });
+  for (const p of S.sparks) { const q = onScreen(p.x, p.y, p.z); ctx.fillStyle = p.c; bit(ctx, q.x, q.y + S.cam, p.s * q.s * (1 - p.t / p.life), p.t * 6); }
   drawComet();
 
   drawCloud(ctx, L.clouds[1], W, H, S.cam, S.mx);
@@ -734,13 +860,17 @@ function copy(dt) {
   // The headline steps back while the bow is drawn and leaves with the ground.
   S.dim = damp(S.dim, S.drag?.moved && S.pull > 0.1 ? 1 : 0, 9, dt);
   const gone = smooth(V * 0.16, V * 0.5, S.cam), busy = S.burst ? 1 : 0;
-  intro.style.opacity = ((1 - gone) * (1 - S.dim * 0.5) * (1 - busy)).toFixed(3);
-  intro.style.transform = `translate3d(${(-S.camX).toFixed(1)}px, ${calm.matches ? 0 : (S.cam * 0.6).toFixed(1)}px, 0)`;
-  intro.style.visibility = gone >= 1 || S.camX > L.copy.right + 80 || S.camX < -L.W ? 'hidden' : '';
+  // Walk past it and it slides by. Look back at it from down the trail and it is small.
+  const k = L.ground.D / Math.max(1, L.ground.D - S.camZ), { cx, hy } = S.lens, ahead = S.camZ < L.ground.D * 0.62;
+  const seen = ahead ? (1 - gone) * (1 - S.dim * 0.5) * (1 - busy) * (1 - smooth(1.25, 1.8, k)) * smooth(0.2, 0.42, k) : 0;
+  intro.style.opacity = seen.toFixed(3);
+  intro.style.transform = `translate3d(${(cx * (1 - k) - S.camX * k).toFixed(1)}px, ${(hy * (1 - k) + (calm.matches ? 0 : S.cam * 0.6)).toFixed(1)}px, 0) scale(${k.toFixed(4)})`;
+  const left = cx + (L.copy.left - S.camX - cx) * k, right = cx + (L.copy.right - S.camX - cx) * k;
+  intro.style.visibility = seen < 0.004 || right < -80 || left > L.W + 80 ? 'hidden' : '';
 
-  const pad = Math.max(tallness() * 0.95, 118);
+  const pad = Math.max(tallness() * 0.95, 118), me = onScreen(S.x, S.y - tallness() * 0.5);
   aimPad.style.width = aimPad.style.height = `${pad * 2}px`;
-  aimPad.style.transform = `translate3d(${(S.x - S.camX - pad).toFixed(1)}px, ${(S.y + S.cam - tallness() * 0.5 - pad).toFixed(1)}px, 0)`;
+  aimPad.style.transform = `translate3d(${(me.x - pad).toFixed(1)}px, ${(me.y + S.cam - pad).toFixed(1)}px, 0)`;
 
   const shown = smooth(0.86, 0.97, p) * (1 - busy), dy = (S.cam - L.travel) * 0.8;
   nav.classList.toggle('is-open', p > 0.88 && S.mode === 'sky');
@@ -773,5 +903,5 @@ document.fonts.ready.then(measure);
 S.cam = cameraAt(progress());
 if (isKid()) S.kid.ground = true;
 sync();
-if (new URLSearchParams(location.search).has('debug')) window.archer = { S, get L() { return L; }, spawn, open, ROUTES, FORMS, letters, input };
+if (new URLSearchParams(location.search).has('debug')) window.archer = { S, onScreen, enter, get L() { return L; }, spawn, open, ROUTES, FORMS, letters, input };
 requestAnimationFrame(frame);

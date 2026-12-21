@@ -30,16 +30,15 @@
       <a href="#/me" data-route="me">/me</a>
     </nav>
 
-    <!-- Only while playing as the small one. Keys for a keyboard, buttons for thumbs. -->
+    <!-- Only while playing as the small one. Keys for a keyboard, a stick and buttons for thumbs. -->
     <p id="keys">
-      <span><kbd data-key="left">&larr;</kbd><kbd data-key="right">&rarr;</kbd> run</span>
+      <span><kbd data-key="left">&larr;</kbd><kbd data-key="right">&rarr;</kbd><kbd data-key="up">&uarr;</kbd><kbd data-key="down">&darr;</kbd> run</span>
       <span><kbd data-key="flap">space</kbd> jump, keep tapping to fly</span>
       <span><kbd data-key="slash">X</kbd> or click to slash</span>
       <span>drag to shoot</span>
     </p>
     <div id="pad">
-      <button type="button" data-key="left" aria-label="Run left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <button type="button" data-key="right" aria-label="Run right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <div id="stick" aria-hidden="true"><i></i></div>
       <button type="button" data-key="slash" aria-label="Slash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L9 15M6 12l6 6M8 16l-4 4"/></svg></button>
       <button type="button" data-key="flap" aria-label="Jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l7-7 7 7M5 19l7-7 7 7"/></svg></button>
     </div>

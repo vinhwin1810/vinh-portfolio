@@ -136,8 +136,9 @@ kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2
 #pad {
   display: none;
   inset: auto 0 auto 0;
-  top: calc(100svh - 5.25rem - env(safe-area-inset-bottom));
-  grid-template-columns: auto auto 1fr auto auto;
+  top: calc(100svh - 7.75rem - env(safe-area-inset-bottom));
+  grid-template-columns: auto 1fr auto auto;
+  align-items: end;
   gap: 0.75rem;
   padding: 0 1rem;
   pointer-events: none;
@@ -155,7 +156,19 @@ kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2
   pointer-events: auto;
   touch-action: none;
 }
-#pad button[data-key="slash"] { grid-column: 4; }
+#pad button[data-key="slash"] { grid-column: 3; }
+#stick {
+  display: grid;
+  place-items: center;
+  width: 6.75rem;
+  height: 6.75rem;
+  border-radius: 50%;
+  background: rgb(40 56 74 / 0.72);
+  pointer-events: auto;
+  touch-action: none;
+}
+#stick i { width: 3rem; height: 3rem; border-radius: 50%; background: var(--ink); opacity: 0.9; }
+#stick.is-down i { background: var(--accent); opacity: 1; }
 #pad button.is-down { background: var(--accent); color: #2a1503; transform: scale(0.95); }
 #pad svg { width: 1.8rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
