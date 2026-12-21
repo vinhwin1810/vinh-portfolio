@@ -13,6 +13,38 @@ export const FORMS = [
   { id: 'archer', to: 'archer', label: 'be the archer again',  color: '#BFDBF2', light: '#F5FBFF', deep: '#5C8DB5' },
 ];
 
+// What stands on the bench in /projects, in this order. The id picks the thing
+// in src/toys.js. `photo` hangs on the wall beside it and opens the list row.
+export const PROJECTS = [
+  {
+    id: 'my-college', name: 'My College', made: 'three.js',
+    text: 'The Union College campus at dusk. You walk it as a grey cat, and a squirrel keeps you company.',
+    photo: 'img/my-college.jpg', alt: 'The round stone Nott Memorial among autumn trees, in 3D',
+    links: [['Play it', 'https://vinhwin1810.github.io/my-college/'], ['Code', 'https://github.com/vinhwin1810/my-college']],
+  },
+  {
+    id: 'mini-db-go', name: 'mini-db-go', made: 'Go',
+    text: 'A database written from scratch, still early. The cabinet shows its rule: a page that fills up splits in two.',
+    links: [['Code', 'https://github.com/vinhwin1810/mini-db-go']],
+  },
+  {
+    id: 'ba-son-world', name: 'Ba Son 3D', made: 'three.js, map data',
+    text: 'Two kilometres of Saigon around the Ba\u00a0Son bridge, with 37,379 buildings where they really stand.',
+    photo: 'img/ba-son-3d.jpg', alt: 'The leaning pylon of the Ba Son bridge over the Saigon river, in 3D',
+    links: [['Fly over it', 'https://vinhwin1810.github.io/ba-son-world/'], ['Code', 'https://github.com/vinhwin1810/ba-son-world']],
+  },
+  {
+    id: 'chess-mind', name: 'ChessMind AI', made: 'Next.js, Python, Stockfish',
+    text: 'Paste in a chess game, step through it, and see what Stockfish makes of every move.',
+    links: [['Code', 'https://github.com/vinhwin1810/chess-mind']],
+  },
+  {
+    id: 'vertex-learning', name: 'Vertex', made: 'Next.js',
+    text: 'A learning site, still being built. The plan: ask a question, land on the second of the video that answers it.',
+    links: [['Code', 'https://github.com/vinhwin1810/vertex-learning']],
+  },
+];
+
 export const COPY = {
   hint: 'Drag back, aim, let go.',
   tooShort: 'Pull further back, then let go.',
@@ -20,6 +52,8 @@ export const COPY = {
   manyMisses: 'Keep missing? Scroll. The stars hold still up there.',
   bounce: 'Ow. Aim at the stars, please.',
   kid: 'Follow the lights.',
+  shop: 'Things I built. Walk up and poke them.',
+  list: 'Things I built.',
 };
 
 export const TUNING = {

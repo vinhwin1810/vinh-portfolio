@@ -31,7 +31,7 @@
     </nav>
 
     <!-- Only while playing as the small one. Keys for a keyboard, a stick and buttons for thumbs. -->
-    <p id="keys">
+    <p id="keys" class="keys">
       <span><kbd data-key="left">&larr;</kbd><kbd data-key="right">&rarr;</kbd><kbd data-key="up">&uarr;</kbd><kbd data-key="down">&darr;</kbd> run</span>
       <span><kbd data-key="flap">space</kbd> jump, keep tapping to fly</span>
       <span><kbd data-key="slash">X</kbd> or click to slash</span>
@@ -46,7 +46,27 @@
 
   <div id="spacer" aria-hidden="true"></div>
 
-  <!-- Placeholder for the real pages. -->
+  <!-- /projects. The same words twice over: hung over the things on the bench, or as a plain list. src/shop.js fills #shelf from PROJECTS in src/config.js. -->
+  <main id="shop" hidden>
+    <header>
+      <h1 tabindex="-1">/projects</h1>
+      <p class="hello"></p>
+    </header>
+    <nav aria-label="This page">
+      <a class="as as-list" href="#/projects/list">As a list</a>
+      <a class="as as-room" href="#/projects">Walk around</a>
+      <a class="out" href="#/">Back to the sky</a>
+    </nav>
+    <ol id="shelf"></ol>
+    <p class="keys">
+      <span><kbd data-key="left">&larr;</kbd><kbd data-key="right">&rarr;</kbd> walk</span>
+      <span><kbd data-key="flap">space</kbd> jump</span>
+      <span><kbd data-key="slash">X</kbd> or click to poke</span>
+      <span>drag to shoot</span>
+    </p>
+  </main>
+
+  <!-- Placeholder for the page that is still to come. -->
   <main id="page" hidden>
     <div class="page__title">
       <h1 id="page-title" tabindex="-1"></h1>

@@ -6,10 +6,12 @@ import { DOOR, WALL, TOP } from './places.js';
 import { pose, drawArcher, drawArrow } from './archer.js';
 import { makeKid, stepKid, flap, slash, cutting, kidPose, drawKid } from './kid.js';
 import { makeLetters } from './letters.js';
+import { makeShop } from './shop.js';
 import { BURST, makeBurst, wave, shake, drawBurstBack, drawBurstFront, makePop, drawPop, bit } from './burst.js';
 
 const $ = (s) => document.querySelector(s);
 const root = $('#sky'), stage = $('#stage'), aimPad = $('#aim'), intro = $('#intro'), hint = $('#hint');
+const shopEl = $('#shop'), hello = shopEl.querySelector('.hello');
 const nav = $('#constellation'), navTitle = nav.querySelector('h2');
 const page = $('#page'), pageTitle = $('#page-title'), back = $('#back'), note = page.querySelector('p'), svh = $('#svh');
 const links = Object.fromEntries([...nav.querySelectorAll('a')].map((a) => [a.dataset.route, a]));
@@ -26,7 +28,8 @@ const memory = {
 
 let L;                      // layout, rebuilt when the window changes size
 const S = {
-  mode: 'sky',              // sky | burst | page | back
+  mode: 'sky',              // sky | burst | page | room | back
+  out: null, view: null, origin: null, going: false,   // out: where you were before walking into a room
   form: memory.get() === 'kid' ? 'kid' : 'archer',
   t: 0, cam: 0, vel: 0, camX: 0, mx: 0, my: 0, tmx: 0, tmy: 0,
   x: 0, y: 0, z: 0, vy: 0,  // where the feet are, in the world. z goes into the screen
@@ -38,7 +41,8 @@ const S = {
   pops: [], sparks: [], jolt: 0,
 };
 const input = { left: false, right: false, up: false, down: false, wheel: 0, wheelFor: 0, sx: 0, sz: 0 };
-const isKid = () => S.form === 'kid';
+// Indoors everybody is the small one.
+const isKid = () => S.out !== null || S.form === 'kid';
 const tallness = () => (isKid() ? L.F * KID.size : L.F);
 // The archer keeps the plain side view on the first hill. Everybody else walks in depth.
 const atHome = () => Math.abs(S.z) < L.ground.U * 0.5 && Math.abs(S.x - L.ax) < L.W;
@@ -85,17 +89,22 @@ function layout() {
   ];
   const lines = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [4, 5], [5, 2], [2, 6]];
 
+  // Whoever is indoors: work out where they stand outside, then put them back.
+  const indoors = S.out && body(); if (indoors) Object.assign(S, S.out);
+
   // Keep everybody where they were, measured from the starting knoll, or from
   // the trail once they have set off.
   const old = L, k = old ? ground.U / old.ground.U : 1, z = S.z * k, away = old && Math.abs(z) > ground.U * 0.5;
   const shift = old ? ax - old.ax : ax;
   S.x = away ? ground.trail(z) + (S.x - old.ground.trail(S.z)) * k : S.x + shift;
   L = { W, H, V, dpr, tall, ax, F, travel, ground, reach, gravity, speed, nodes, lines, sky: buildSky(W, H, travel), clouds: buildClouds(W, H) };
-  S.z = S.camZ = z; S.y = ground.height(S.x, z) + 2; S.camX = S.x - (isKid() ? W * 0.48 : ax);
+  S.z = S.camZ = z; S.y = ground.height(S.x, z) + 2; S.camX = S.x - (S.form === 'kid' ? W * 0.48 : ax);
   if (!old) S.lift = wantLift();
   S.stuck = away || k !== 1 ? [] : S.stuck.map((a) => ({ ...a, x: a.x + shift, y: ground.height(a.x + shift, a.z) }));
   look();
   S.targets.length = S.flying.length = S.pops.length = S.sparks.length = 0; S.nextStar = Math.min(S.nextStar, S.t + 0.6);
+  if (indoors) { S.out = body(); Object.assign(S, indoors); }
+  shop.layout();
   measure();
 }
 
@@ -109,7 +118,7 @@ function measure() {
 const scrollable = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
 const progress = () => clamp(scrollY / scrollable());
 const cameraAt = (p) => L.travel * lerp(p, smooth(0, 1, p), 0.55);
-const live = () => S.mode === 'sky' && !S.morph && S.cam < L.V * 0.2;
+const live = () => S.mode === 'room' ? !S.going && S.burst?.mode !== 'shut' : S.mode === 'sky' && !S.morph && S.cam < L.V * 0.2;
 
 /* ---- stars to hit --------------------------------------------------------- */
 
@@ -256,8 +265,9 @@ function release() {
   const d = S.drag; S.drag = null;
   root.classList.remove('is-drawing');
   if (!d || !live()) return;
+  if (S.out && !d.moved) { shop.tap(d.x, d.y); return; }
   if (isKid() && !d.moved) { const at = onScreen(S.x, S.y).x; if (d.x !== at) S.flip = d.x < at ? -1 : 1; swing(); return; }
-  if (S.pull < 0.14 || S.reload) { if (!S.reload && (d.moved || !S.shots)) say(COPY.tooShort); return; }
+  if (S.pull < 0.14 || S.reload) { if (!S.out && !S.reload && (d.moved || !S.shots)) say(COPY.tooShort); return; }
   const p = aimed(), v = launchVelocity(S.pull);
   S.flying.push({ x: p.tip.x, y: p.tip.y, z: S.z, ...v, len: p.arrowLen, trail: [], spin: 0, ang: 0, safe: 0, knocks: 0 });
   S.shots++; S.pull = 0; S.follow = 1; S.buzz = 1; S.reload = isKid() ? 0.28 : 0.5;
@@ -363,7 +373,7 @@ function missed(bounced) {
 
 function drawGuide(p, v, a) {
   // Dots along the first part of the flight. Not all of it, or there is no game.
-  const g = { x: p.tip.x, y: p.tip.y, ...v }, words = nearWords(S.z);
+  const g = { x: p.tip.x, y: p.tip.y, ...v }, words = !S.out && nearWords(S.z);
   ctx.fillStyle = '#FFEBCB';
   for (let i = 1; i <= 13; i++) {
     for (let k = 0; k < 5; k++) {
@@ -479,19 +489,22 @@ function leave() {
 
 root.addEventListener('pointerdown', (e) => {
   if (e.button || !live() || S.drag || e.target.closest('a, button, #stick')) return;
-  if (e.pointerType !== 'mouse' && e.target !== aimPad) return;
+  if (S.out) { if (shop.down(e, e.target === aimPad)) { root.setPointerCapture(e.pointerId); return; } }
+  else if (e.pointerType !== 'mouse' && e.target !== aimPad) return;
   S.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, moved: false };
   S.touched = true;
   root.setPointerCapture(e.pointerId); root.classList.add('is-drawing');
 });
 root.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') { S.tmx = (e.clientX / L.W) * 2 - 1; S.tmy = (e.clientY / L.H) * 2 - 1; }
+  if (S.out) { shop.move(e); if (e.pointerType === 'mouse') root.dataset.hot = shop.hot(e.clientX, e.clientY); }
   const d = S.drag;
   if (!d || d.id !== e.pointerId) return;
   d.cx = e.clientX; d.cy = e.clientY;
   if (Math.hypot(d.cx - d.x, d.cy - d.y) > 6) d.moved = true;
 });
 root.addEventListener('pointerup', (e) => {
+  if (S.out && shop.up(e)) return;
   if (!S.drag || S.drag.id !== e.pointerId) return;
   // Take the exact release point, not the smoothed one.
   if (S.drag.moved) readDrag(1);
@@ -499,7 +512,7 @@ root.addEventListener('pointerup', (e) => {
 });
 const cancel = () => { S.drag = null; root.classList.remove('is-drawing'); };
 const letGo = () => { cancel(); for (const k of ['left', 'right', 'up', 'down']) hold(k, false); centre(); };
-root.addEventListener('pointercancel', cancel);
+root.addEventListener('pointercancel', () => { cancel(); shop.drop(); });
 addEventListener('blur', letGo);
 
 function readDrag(k) {
@@ -520,9 +533,13 @@ const KEYS = {
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
   const key = KEYS[e.code];
-  if (!key || !isKid() || S.mode !== 'sky' || S.cam > L.V * 0.2 || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('a, button')) return;
+  if (!key || !isKid() || !(S.out ? S.mode === 'room' : S.mode === 'sky' && S.cam <= L.V * 0.2) || e.metaKey || e.ctrlKey || e.altKey) return;
+  // A focused link or slider keeps the keys it needs. Indoors the rest still walk.
+  const on = e.target.closest?.('a, button, input');
+  if (on && (!S.out || on.matches('input') || key === 'flap')) return;
   e.preventDefault();
-  if (scrollY > 0) scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+  if (S.out && key === 'up') { if (!e.repeat && live()) { if (S.x < shop.G.door + shop.G.q * 0.3) exit(); else jump(); } return; }
+  if (!S.out && scrollY > 0) scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
   if (e.repeat) return;
   if (key === 'flap') jump(); else if (key === 'slash') swing(); else hold(key, true);
 });
@@ -555,52 +572,88 @@ stick.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // A sideways swipe on a trackpad walks too.
 addEventListener('wheel', (e) => {
-  if (!isKid() || !live() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-  e.preventDefault(); input.wheel = clamp(e.deltaX / 18, -1, 1); input.wheelFor = 0.12;
+  // Indoors there is nothing to scroll, so any swipe walks.
+  const side = Math.abs(e.deltaX) > Math.abs(e.deltaY), by = side ? e.deltaX : e.deltaY;
+  if (!isKid() || !live() || (!side && !S.out) || !by) return;
+  e.preventDefault(); input.wheel = clamp(by / 18, -1, 1); input.wheelFor = 0.12;
 }, { passive: false });
 
 /* ---- pages ---------------------------------------------------------------- */
 
-const routeFromHash = () => ROUTES.find((r) => location.hash === `#/${r.id}`);
+// Where the address bar says you are: a route, and which way of showing it.
+function place() {
+  const [, id, view] = location.hash.split('/'), route = ROUTES.find((r) => r.id === id);
+  return route ? { route, view: id === 'projects' ? (view === 'list' ? 'list' : 'room') : 'page' } : null;
+}
 
 function open(route, x, y) {
   if (S.mode !== 'sky' || S.morph) return;
   letGo();
-  S.mode = 'burst'; S.burst = makeBurst(route, x, y, L.W, L.H, calm.matches);
+  S.mode = 'burst'; S.origin = { x, y }; S.burst = makeBurst(route, x, y, L.W, L.H, calm.matches);
   S.targets = S.targets.filter((s) => s.route !== route);
   root.classList.remove('can-shoot');
 }
 
-function showPage(route, landing) {
-  S.mode = 'page'; S.route = route;
-  page.style.setProperty('--ground', route.color); page.style.setProperty('--page-ink', route.ink);
-  pageTitle.textContent = route.label;
-  note.textContent = S.inside === null ? "Direct hit. This page isn't built yet." : "You found it. This page isn't built yet.";
-  page.hidden = false; page.classList.toggle('is-landing', landing);
-  root.inert = true; document.documentElement.style.overflow = 'hidden';
-  document.title = route.label;
-  pageTitle.focus({ preventScroll: true });
+const body = () => Object.fromEntries(['x', 'y', 'z', 'vy', 'camX', 'camZ', 'flip', 'kid'].map((k) => [k, S[k]]));
+
+function goTo({ route, view }, landing) {
+  const from = S.view;
+  letGo();
+  S.route = route; S.view = view; S.going = false;
+  page.hidden = view !== 'page'; shopEl.hidden = view === 'page';
+  shopEl.classList.toggle('is-room', view === 'room'); shopEl.classList.toggle('is-list', view === 'list'); shopEl.classList.toggle('is-landing', landing || (view === 'room' && from === 'list')); shopEl.classList.remove('is-going');
+  root.classList.toggle('is-room', view === 'room'); root.inert = view !== 'room';
+  document.documentElement.style.overflow = 'hidden'; document.title = route.label;
+  if (view === 'page') {
+    S.mode = 'page';
+    page.style.setProperty('--ground', route.color); page.style.setProperty('--page-ink', route.ink);
+    pageTitle.textContent = route.label;
+    note.textContent = S.inside === null ? "Direct hit. This page isn't built yet." : "You found it. This page isn't built yet.";
+    page.classList.toggle('is-landing', landing);
+    pageTitle.focus({ preventScroll: true });
+    return;
+  }
+  hello.textContent = view === 'room' ? COPY.shop : COPY.list;
+  if (view === 'list') { S.mode = 'page'; S.burst = null; shop.list(); shopEl.scrollTop = 0; }
+  else {
+    S.mode = 'room';
+    if (!S.out) { S.out = body(); S.kid = makeKid(); }
+    shop.enter(S.inside !== null || from === 'list');
+    // The star that filled the screen shuts again, and there is the room.
+    S.burst = landing || from === 'list' ? { ...makeBurst(route, shop.mouth().x, shop.mouth().y, L.W, L.H, calm.matches), mode: 'back' } : null;
+    shop.copy(); renderRoom();
+  }
+  shop.title.focus({ preventScroll: true });
 }
 
 function hidePage() {
-  const b = S.burst;
-  S.mode = 'back';
-  S.burst = makeBurst(S.route, b ? b.x : L.W * 0.6, b ? b.y : L.V * 0.35, L.W, L.H, calm.matches);
+  const { x, y } = S.origin || { x: L.W * 0.6, y: L.V * 0.35 };
+  if (S.out) { Object.assign(S, S.out); S.out = null; S.flying.length = S.sparks.length = 0; S.drag = null; S.pull = S.follow = 0; }
+  S.mode = 'back'; S.view = null; S.going = false;
+  S.burst = makeBurst(S.route, x, y, L.W, L.H, calm.matches);
   S.burst.mode = 'back';
-  document.documentElement.style.overflow = ''; root.inert = false;
-  look(); render(); page.hidden = true;
+  document.documentElement.style.overflow = ''; root.inert = false; root.classList.remove('is-room'); delete root.dataset.hot;
+  if (S.inside !== null) leave();
+  look(); copy(0); render(); page.hidden = shopEl.hidden = true;
   document.title = 'Shoot a star';
   S.nextStar = S.t + 0.9;
-  if (S.inside !== null) leave();
   // Give the keyboard somewhere to carry on from.
   (S.cam > L.V ? links[S.route.id] : root).focus({ preventScroll: true });
 }
 
 function sync() {
-  const route = routeFromHash();
-  if (route && S.mode !== 'page') { S.burst = null; showPage(route, false); }
-  else if (route && S.route !== route) showPage(route, false);
-  else if (!route && S.mode === 'page') hidePage();
+  const to = place(), here = S.mode === 'page' || S.mode === 'room';
+  if (to && (!here || S.route !== to.route || S.view !== to.view)) { if (!here) S.burst = null; goTo(to, false); }
+  else if (!to && S.mode === 'room') { letGo(); S.going = true; shopEl.classList.add('is-going'); S.burst = { ...makeBurst(S.route, shop.mouth().x, shop.mouth().y, L.W, L.H, calm.matches), mode: 'shut' }; }
+  else if (!to && here) hidePage();
+}
+
+// Back out to the sky, the way a browser would.
+function exit() {
+  if (S.going) return;
+  S.going = true;
+  if (history.state?.fromSky) history.back();
+  else { history.replaceState(null, '', location.pathname + location.search); sync(); }
 }
 addEventListener('popstate', sync);
 addEventListener('hashchange', sync);
@@ -615,14 +668,47 @@ for (const [id, a] of Object.entries(links)) {
   // Tabbing to a link brings the constellation into view.
   a.addEventListener('focus', () => { if (S.mode === 'sky' && progress() < 0.95) scrollTo({ top: scrollable(), behavior: calm.matches ? 'auto' : 'smooth' }); });
 }
-back.addEventListener('click', (e) => {
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-  e.preventDefault();
-  if (history.state?.fromSky) history.back();
-  else { history.replaceState(null, '', location.pathname + location.search); sync(); }
-});
+const plain = (e) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.button);
+for (const a of [back, shopEl.querySelector('.out')]) a.addEventListener('click', (e) => { if (plain(e)) { e.preventDefault(); exit(); } });
+// The room and the list are one page seen two ways, so Back still leads to the sky.
+for (const a of shopEl.querySelectorAll('.as')) a.addEventListener('click', (e) => { if (plain(e)) { e.preventDefault(); history.replaceState(history.state, '', a.hash); sync(); } });
 
 /* ---- frame ---------------------------------------------------------------- */
+
+// What fades by itself, outdoors and in.
+function settleDown(dt) {
+  S.follow = Math.max(0, S.follow - dt * 2.6);
+  S.buzz = Math.max(0, S.buzz - dt * 2.4);
+  S.reload = Math.max(0, S.reload - dt);
+  S.demo = 0;
+  S.jolt = calm.matches ? 0 : Math.max(0, S.jolt - dt * 2.6);
+  for (const p of S.sparks) { p.t += dt; p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  S.sparks = S.sparks.filter((p) => p.t < p.life);
+}
+
+function updateRoom(dt) {
+  S.t += dt;
+  const b = S.burst;
+  if (b && (b.t += dt) >= (b.mode === 'back' ? BURST.back : b.still ? 0.3 : BURST.shut)) { S.burst = null; if (b.mode === 'shut') { hidePage(); return; } }
+  const on = live();
+  root.classList.toggle('can-shoot', on); root.classList.toggle('is-kid', true);
+  if (!on && S.drag) cancel();
+  if ((input.wheelFor -= dt) <= 0) input.wheel = 0;
+  settleDown(dt);
+  if (S.drag) readDrag(1 - Math.exp(-26 * dt)); else S.pull = damp(S.pull, 0, 10, dt);
+  shop.step(dt, on);
+  const pad = Math.max(tallness() * 0.75, 64);
+  aimPad.style.width = aimPad.style.height = `${pad * 2}px`;
+  aimPad.style.transform = `translate3d(${(S.x - shop.cam - pad).toFixed(1)}px, ${(S.y - tallness() * 0.5 - pad).toFixed(1)}px, 0)`;
+}
+
+function renderRoom() {
+  const { dpr } = L, j = S.jolt * S.jolt * 9, ready = live() && !S.reload;
+  ctx.setTransform(dpr, 0, 0, dpr, j * Math.sin(S.t * 91) * dpr, j * Math.cos(S.t * 77) * dpr);
+  shop.render((p) => { if (S.drag?.moved && ready && S.pull > 0.05) drawGuide(p, launchVelocity(S.pull), smooth(0.05, 0.3, S.pull)); });
+  drawHandle(ready);
+  if (S.burst) drawBurstFront(ctx, S.burst);
+}
 
 function update(dt) {
   S.t += dt;
@@ -637,7 +723,7 @@ function update(dt) {
     const b = S.burst; b.t += dt;
     if (b.mode === 'out' && b.t >= (b.still ? 0.3 : BURST.end)) {
       history.pushState({ fromSky: true }, '', `#/${b.route.id}`);
-      showPage(b.route, true);
+      goTo(place(), true);
     } else if (b.mode === 'back' && b.t >= BURST.back) { S.mode = 'sky'; S.burst = null; }
     if (b.mode === 'out' && b.t < BURST.hold) return;      // hit-stop
   }
@@ -661,10 +747,7 @@ function update(dt) {
   if (on && !inView) S.nextStar = Math.min(S.nextStar, S.t + 0.8);
 
   // The bow.
-  S.follow = Math.max(0, S.follow - dt * 2.6);
-  S.buzz = Math.max(0, S.buzz - dt * 2.4);
-  S.reload = Math.max(0, S.reload - dt);
-  S.demo = 0;
+  settleDown(dt);
   if (S.drag) readDrag(1 - Math.exp(-26 * dt));
   else {
     let want = 0;
@@ -698,11 +781,8 @@ function update(dt) {
   if (S.mode === 'sky') { if (isKid() && on && S.inside === null) stepSlash(); if (S.mode === 'sky' && !S.morph) fly(dt); }
   letters.step(dt, still);
 
-  S.jolt = still ? 0 : Math.max(0, S.jolt - dt * 2.6);
   for (const p of S.pops) p.t += dt;
   S.pops = S.pops.filter((p) => p.t < p.life);
-  for (const p of S.sparks) { p.t += dt; p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
-  S.sparks = S.sparks.filter((p) => p.t < p.life);
 
   if (!still && !S.streak && S.t > S.nextStreak) {
     S.streak = { x: W * lerp(0.2, 0.95, random()), y: V * lerp(0.05, 0.35, random()), t: 0 };
@@ -885,12 +965,15 @@ function copy(dt) {
 let last = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-  if (S.mode !== 'page') { update(dt); if (S.mode !== 'page') { copy(dt); render(); } }
+  if (S.mode === 'room') { updateRoom(dt); if (S.mode === 'room') { shop.copy(); renderRoom(); } }
+  else if (S.mode !== 'page') { update(dt); if (S.mode === 'room') { shop.copy(); renderRoom(); } else if (S.mode !== 'page') { copy(dt); render(); } }
   requestAnimationFrame(frame);
 }
 
 let resizing;
 addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(layout, 120); });
+
+const shop = makeShop({ S, input, el: shopEl, calm, ctx, get L() { return L; }, tallness, aimed, spray, slash: swing, exit });
 
 // Lay the scene out at once: the pointer may move before the fonts arrive.
 layout();
@@ -903,5 +986,5 @@ document.fonts.ready.then(measure);
 S.cam = cameraAt(progress());
 if (isKid()) S.kid.ground = true;
 sync();
-if (new URLSearchParams(location.search).has('debug')) window.archer = { S, onScreen, enter, get L() { return L; }, spawn, open, ROUTES, FORMS, letters, input };
+if (new URLSearchParams(location.search).has('debug')) window.archer = { S, onScreen, enter, get L() { return L; }, spawn, open, ROUTES, FORMS, letters, input, shop };
 requestAnimationFrame(frame);

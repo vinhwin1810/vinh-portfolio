@@ -3,7 +3,7 @@
 import { TAU, clamp, lerp, rng, easeOut, easeOutExpo, easeIn, rgba } from './util.js';
 import { glow } from './sky.js';
 
-export const BURST = { hold: 0.08, flood: 0.52, end: 1.12, back: 0.62 };
+export const BURST = { hold: 0.08, flood: 0.52, end: 1.12, back: 0.62, shut: 0.34 };
 
 function spikes(seed, n, depth) {
   const r = rng(seed), pts = [];
@@ -68,7 +68,7 @@ export function drawBurstFront(ctx, b) {
 
   if (b.still) {
     // Reduced motion: a plain fade to the page colour.
-    ctx.globalAlpha = b.mode === 'out' ? clamp(b.t / 0.3) : 1 - clamp(b.t / 0.3);
+    ctx.globalAlpha = b.mode !== 'back' ? clamp(b.t / 0.3) : 1 - clamp(b.t / 0.3);
     ctx.fillStyle = route.color; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
     return;
   }
@@ -76,6 +76,13 @@ export function drawBurstFront(ctx, b) {
   if (b.mode === 'back') {
     const k = 1 - easeOut(b.t / BURST.back);
     ctx.fillStyle = route.color; star(ctx, SHAPES[1], x, y, cover * 1.95 * k, k * 0.7);
+    return;
+  }
+
+  if (b.mode === 'shut') {
+    const k = easeIn(b.t / BURST.shut);
+    ctx.fillStyle = route.light; star(ctx, SHAPES[2], x, y, cover * 2.1 * Math.min(1, k * 1.25), k * 0.5);
+    ctx.fillStyle = route.color; star(ctx, SHAPES[1], x, y, cover * 2.1 * k, 0.7 - k * 0.7);
     return;
   }
 

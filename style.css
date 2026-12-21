@@ -106,7 +106,8 @@ h1, h2, p { margin: 0; }
 #keys, #pad { position: absolute; opacity: 0; visibility: hidden; transition: opacity 240ms var(--ease-out), visibility 0s 240ms; }
 .is-kid #keys, .is-kid #pad { opacity: 1; visibility: visible; transition-delay: 0s; }
 
-#keys {
+#keys, #shop .keys {
+  position: absolute;
   left: 50%;
   top: calc(100svh - 3.4rem);
   display: flex;
@@ -118,7 +119,7 @@ h1, h2, p { margin: 0; }
   white-space: nowrap;
   pointer-events: none;
 }
-#keys span { display: flex; align-items: center; gap: 0.4rem; }
+.keys span { display: flex; align-items: center; gap: 0.4rem; }
 kbd {
   display: inline-grid;
   place-items: center;
@@ -172,8 +173,8 @@ kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2
 #pad button.is-down { background: var(--accent); color: #2a1503; transform: scale(0.95); }
 #pad svg { width: 1.8rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
-@media (pointer: coarse) { #keys { display: none; } #pad { display: grid; } }
-@media (max-width: 860px) { #keys span:last-child { display: none; } #keys { gap: 1.1rem; font-size: 0.875rem; } }
+@media (pointer: coarse) { #sky .keys, #shop .keys { display: none; } #pad { display: grid; } }
+@media (max-width: 860px) { .keys span:last-child { display: none; } #sky .keys, #shop .keys { gap: 1.1rem; font-size: 0.875rem; } }
 
 #constellation { position: absolute; inset: 0; pointer-events: none; }
 
@@ -215,6 +216,122 @@ kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2
   #constellation a:hover { color: var(--accent); }
 }
 #constellation a:active { color: var(--accent); }
+
+/* ---- /projects ---------------------------------------------------------- */
+
+#shop[hidden] { display: none; }
+#shop ol { list-style: none; margin: 0; padding: 0; }
+#shop h1 { font-weight: 760; line-height: 0.95; letter-spacing: -0.032em; outline: none; }
+#shop h2 { font-weight: 720; line-height: 1.05; letter-spacing: -0.022em; }
+#shop nav a, #shop .links a, .try {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.05rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: var(--btn);
+  color: var(--btn-ink);
+  font: 640 1rem/1 var(--font);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out);
+}
+#shop :is(nav a, .links a, .try):active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { #shop :is(nav a, .links a, .try):hover { transform: translateY(-2px); } }
+#shop .links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+
+/* As a room. The canvas under it is the room, so only the words take clicks. */
+#shop.is-room {
+  --btn: #453038;
+  --btn-ink: var(--ink);
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 100vh;
+  height: 100svh;
+  z-index: 1;
+  overflow: hidden;
+  overflow: clip;
+  pointer-events: none;
+}
+#sky.is-room { touch-action: none; }
+#sky.is-room :is(#intro, #constellation, #keys) { visibility: hidden !important; }
+#sky.is-room[data-hot="press"]:not(.is-drawing) { cursor: pointer; }
+#sky.is-room[data-hot="drag"]:not(.is-drawing) { cursor: ew-resize; }
+.is-room header { position: absolute; left: var(--gutter); top: clamp(0.9rem, 3.2svh, 1.9rem); }
+.is-room h1 { font-size: clamp(2rem, 3.5vw, 3.1rem); }
+.is-room .hello { margin-top: 0.4rem; color: #e2cfc0; }
+.is-room nav { position: absolute; right: var(--gutter); top: clamp(0.8rem, 3svh, 1.8rem); display: flex; gap: 0.6rem; }
+#shop.is-room :is(nav a, .links a, .try, input) { pointer-events: auto; }
+#shop.is-room :is(.as-room, .picture) { display: none; }
+.is-room li { position: absolute; left: 0; top: 0; width: var(--card); will-change: transform; }
+.is-room h2 { font-size: clamp(1.55rem, 2.1vw, 1.95rem); opacity: calc(0.62 + 0.38 * var(--near)); text-shadow: 0 1px 8px rgb(22 15 21 / 0.8); }
+.is-room .body { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.7rem 1rem; margin-top: 0.45rem; opacity: var(--near); transform: translateY(calc((1 - var(--near)) * 10px)); }
+#shop.is-room .links { grid-area: 2 / 1; flex-wrap: nowrap; white-space: nowrap; }
+.is-room .what { grid-column: 1 / -1; line-height: 1.45; text-shadow: 0 1px 8px rgb(22 15 21 / 0.8); text-wrap: pretty; }
+.is-room .made { grid-area: 2 / 2; color: #e2cfc0; font-size: 0.9375rem; text-align: right; }
+.is-room li:not(.is-near) :is(a, button, input) { pointer-events: none !important; }
+#shop.is-room .links :is(.main, .try) { background: var(--accent); color: #2a1503; }
+#shop kbd { background: #453038; box-shadow: 0 2px 0 #120c11; }
+#shop kbd.is-down { background: var(--accent); box-shadow: none; }
+#shop .keys { color: #e2cfc0; }
+#sky.is-room :is(#pad button, #stick):not(.is-down) { background: rgb(69 48 56 / 0.94); }
+
+@media (max-height: 780px) { .is-room .hello { display: none; } }
+
+/* The day at the bridge: a slider that sits right on top of the frame. */
+.dial { display: flex; align-items: center; gap: 0.9rem; width: var(--dial); margin-top: 0.5rem; opacity: var(--near); }
+.dial output { min-width: 3.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dial input { flex: 1; min-width: 0; height: 2.75rem; margin: 0; background: none; appearance: none; -webkit-appearance: none; cursor: ew-resize; touch-action: none; }
+.dial input::-webkit-slider-runnable-track { height: 0.45rem; border-radius: 1rem; background: linear-gradient(90deg, #465583, #f2a07a 7%, #8fc4e0 22%, #bfe0ea 40%, #f0dcb4 60%, #ff9e5e 67%, #7b3f63 74%, #1f2340 88%); }
+.dial input::-moz-range-track { height: 0.45rem; border-radius: 1rem; background: linear-gradient(90deg, #465583, #f2a07a 7%, #8fc4e0 22%, #bfe0ea 40%, #f0dcb4 60%, #ff9e5e 67%, #7b3f63 74%, #1f2340 88%); }
+.dial input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.6rem; height: 1.6rem; margin-top: -0.575rem; border: 3px solid #2a1503; border-radius: 50%; background: var(--accent); }
+.dial input::-moz-range-thumb { width: 1.3rem; height: 1.3rem; border: 3px solid #2a1503; border-radius: 50%; background: var(--accent); }
+
+/* As a list: for whoever has half a minute. */
+#shop.is-list {
+  --btn: #2a1503;
+  --btn-ink: #ffc45e;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: auto;
+  padding: clamp(1.25rem, 4vw, 3.5rem) var(--gutter) clamp(3rem, 8vw, 6rem);
+  background: #ffc45e;
+  color: #2a1503;
+  color-scheme: light;
+}
+#shop.is-list :focus-visible { outline-color: #2a1503; }
+.is-list .as-list, .is-list .keys, .is-list .dial, .is-list .try { display: none !important; }
+.is-list nav { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.6rem; }
+.is-list h1 { font-size: clamp(3.4rem, 13vw, 11rem); }
+.is-list .hello { margin-top: 0.8rem; font-size: clamp(1.125rem, 1.7vw, 1.5rem); }
+#shop.is-list ol { margin-top: clamp(2rem, 5vw, 4rem); }
+.is-list li { display: grid; grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0.7rem clamp(1.5rem, 4vw, 3.5rem); padding: clamp(1.5rem, 3vw, 2.5rem) 0; border-top: 3px solid; }
+.is-list .picture { grid-row: 1 / 3; }
+.is-list .picture > * { display: block; width: 100%; height: auto; border-radius: 0.9rem; }
+.is-list h2 { font-size: clamp(2rem, 4vw, 3.4rem); align-self: end; }
+.is-list .what { max-width: 46ch; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); line-height: 1.5; }
+.is-list .made { margin: 0.35rem 0 1.1rem; font-weight: 640; }
+
+/* The words come in once the star has shut, and leave before it opens. */
+#shop.is-room.is-landing > * { animation: fade 260ms 300ms linear backwards; }
+#shop.is-room > * { transition: opacity 140ms linear; }
+#shop.is-room.is-going > * { opacity: 0; }
+@keyframes fade { from { opacity: 0; } }
+
+#shop.is-list.is-landing :is(h1, .hello, nav, ol) { animation: land 420ms var(--ease-out) both; }
+
+@media (max-width: 700px) {
+  .is-room .hello { display: none; }
+  .is-room header { left: 1.25rem; top: 1.05rem; }
+  .is-room h1 { font-size: min(1.75rem, 7vw); line-height: 1.4; }
+  .is-room nav { right: 1.25rem; top: 0.9rem; gap: 0.4rem; }
+  #shop.is-room nav a { padding: 0 0.65rem; font-size: 0.875rem; }
+  .is-list li { grid-template-columns: 1fr; grid-template-rows: none; }
+  .is-list .picture { grid-row: auto; }
+}
 
 /* ---- placeholder page --------------------------------------------------- */
 
@@ -304,6 +421,6 @@ kbd.is-down { background: var(--accent); color: #2a1503; transform: translateY(2
 
 @media (prefers-reduced-motion: reduce) {
   #page.is-landing :is(h1, p, #back, .page__arrow) { animation: fade 240ms linear both; }
-  #back { transition: none; }
-  @keyframes fade { from { opacity: 0; } }
+  #shop.is-list.is-landing :is(h1, .hello, nav, ol) { animation: fade 240ms linear both; }
+  #back, #shop :is(nav a, .links a, .try) { transition: none; }
 }
