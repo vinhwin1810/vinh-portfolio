@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Shoot a star</title>
+  <meta name="description" content="Draw the bow, hit a star, land on a page.">
+  <meta name="theme-color" content="#070C17">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23070C17'/%3E%3Cpath d='M16 3l3 10 10 3-10 3-3 10-3-10-10-3 10-3z' fill='%23FFC45E'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- The world: one fixed canvas. The spacer below is what the visitor scrolls. -->
+  <div id="sky" tabindex="-1">
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <div id="aim" aria-hidden="true"></div>
+
+    <header id="intro">
+      <h1>Shoot<br>a star.</h1>
+      <p id="hint" aria-live="polite">Drag back, aim, let go.</p>
+    </header>
+
+    <nav id="constellation" aria-label="Pages">
+      <h2>Out of arrows? Tap a star.</h2>
+      <a href="#/projects" data-route="projects">/projects</a>
+      <a href="#/me" data-route="me">/me</a>
+    </nav>
+  </div>
+
+  <div id="spacer" aria-hidden="true"></div>
+
+  <!-- Placeholder for the real pages. -->
+  <main id="page" hidden>
+    <div class="page__title">
+      <h1 id="page-title" tabindex="-1"></h1>
+      <svg class="page__arrow" viewBox="0 0 220 40" aria-hidden="true">
+        <path d="M2 20H200" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+        <path d="M158 20l18-15h40l-16 15 16 15h-40z" fill="currentColor"/>
+      </svg>
+    </div>
+    <p>Direct hit. This page isn't built yet.</p>
+    <a id="back" href="#/">Back to the sky</a>
+  </main>
+
+  <noscript><p class="noscript">This sky needs JavaScript to show its stars.</p></noscript>
+
+  <!-- Height of the small viewport, so the archer stays above a phone's toolbar. -->
+  <div id="svh" aria-hidden="true"></div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

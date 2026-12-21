@@ -1,0 +1,231 @@
+:root {
+  --night: #070c17;
+  --ink: #f6ead6;
+  --ink-soft: #c3cdd2;
+  --accent: #ffc45e;
+  --gutter: clamp(1.25rem, 5vw, 4.5rem);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--night);
+  scrollbar-color: #35506a var(--night);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: var(--accent); color: #2a1503; }
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+
+h1, h2, p { margin: 0; }
+
+/* ---- the world ---------------------------------------------------------- */
+
+#sky {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#sky:focus { outline: none; }
+
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+#sky.can-shoot { cursor: grab; }
+#sky.is-drawing { cursor: grabbing; }
+
+/* Touch: only a drag that starts here draws the bow. Everywhere else scrolls. */
+#aim {
+  position: absolute;
+  left: 0; top: 0;
+  border-radius: 50%;
+  touch-action: none;
+}
+#sky:not(.can-shoot) #aim { pointer-events: none; }
+
+#spacer { height: 340vh; height: 340svh; }
+
+#svh { position: fixed; top: 0; width: 0; height: 100vh; height: 100svh; visibility: hidden; pointer-events: none; }
+
+/* ---- copy --------------------------------------------------------------- */
+
+#intro {
+  position: absolute;
+  top: clamp(2rem, 9svh, 6rem);
+  left: var(--gutter);
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+#intro h1 {
+  font-size: clamp(3.1rem, 8.2vw, 6.75rem);
+  font-weight: 760;
+  line-height: 0.92;
+  letter-spacing: -0.032em;
+}
+
+#hint {
+  margin-top: 1.1rem;
+  max-width: 24ch;
+  color: var(--ink-soft);
+  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
+  line-height: 1.45;
+  letter-spacing: 0.005em;
+  text-wrap: pretty;
+}
+
+#constellation { position: absolute; inset: 0; pointer-events: none; }
+
+#constellation h2 {
+  position: absolute;
+  left: var(--gutter);
+  top: calc(100svh - clamp(6.5rem, 17svh, 10rem));
+  max-width: 11ch;
+  font-size: clamp(1.7rem, 3vw, 2.6rem);
+  font-weight: 680;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  opacity: 0;
+}
+
+/* Placed over the two bright stars by main.js. */
+#constellation a {
+  position: absolute;
+  left: 0; top: 0;
+  display: grid;
+  place-items: end center;
+  width: 8.25rem;
+  height: 8.25rem;
+  margin: -4.125rem 0 0 -4.125rem;
+  color: var(--ink);
+  font-size: clamp(1.2rem, 1.8vw, 1.5rem);
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  text-shadow: 0 1px 10px rgb(6 10 20 / 0.7);
+  opacity: 0;
+}
+/* This one's line arrives from below, so its label goes on top. */
+#constellation a[data-route="projects"] { place-items: start center; }
+#constellation a:focus-visible { border-radius: 50%; outline-offset: 12px; }
+#constellation.is-open a { pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+  #constellation a:hover { color: var(--accent); }
+}
+#constellation a:active { color: var(--accent); }
+
+/* ---- placeholder page --------------------------------------------------- */
+
+#page {
+  --ground: #ffc45e;
+  --page-ink: #2a1503;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.4rem;
+  padding: var(--gutter);
+  overflow: auto;
+  background: var(--ground);
+  color: var(--page-ink);
+  color-scheme: light;
+}
+#page[hidden] { display: none; }
+
+.page__title { position: relative; }
+
+#page h1 {
+  font-size: clamp(4rem, 17vw, 15rem);
+  font-weight: 780;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  outline: none;
+}
+
+.page__arrow {
+  position: absolute;
+  left: 92%;
+  top: 34%;
+  width: clamp(5.5rem, 15vw, 13rem);
+  --tilt: -24deg;
+  transform-origin: 0 50%;
+  transform: rotate(var(--tilt));
+}
+
+#page p { font-size: clamp(1.125rem, 1.7vw, 1.5rem); font-weight: 480; max-width: 30ch; }
+
+#back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0 1.4rem;
+  border-radius: 0.8rem;
+  background: var(--page-ink);
+  color: var(--ground);
+  font-weight: 640;
+  text-decoration: none;
+  transition: transform 140ms var(--ease-out);
+}
+#back:active { transform: scale(0.97); }
+#page :focus-visible { outline-color: var(--page-ink); }
+@media (hover: hover) and (pointer: fine) {
+  #back:hover { transform: translateY(-2px); }
+}
+
+#page.is-landing h1 { animation: land 460ms var(--ease-out) both; }
+#page.is-landing p { animation: land 460ms 70ms var(--ease-out) both; }
+#page.is-landing #back { animation: land 460ms 140ms var(--ease-out) both; }
+#page.is-landing .page__arrow { animation: thunk 620ms 180ms linear both; }
+
+@keyframes land {
+  from { opacity: 0; transform: scale(0.95); }
+}
+@keyframes thunk {
+  0% { opacity: 0; transform: translateX(70%) rotate(var(--tilt)); }
+  16% { opacity: 1; transform: rotate(var(--tilt)); }
+  30% { transform: rotate(calc(var(--tilt) + 7deg)); }
+  46% { transform: rotate(calc(var(--tilt) - 5deg)); }
+  62% { transform: rotate(calc(var(--tilt) + 3deg)); }
+  80% { transform: rotate(calc(var(--tilt) - 2deg)); }
+  100% { opacity: 1; transform: rotate(var(--tilt)); }
+}
+
+.noscript { position: relative; padding: 50vh var(--gutter) 0; }
+
+@media (max-width: 700px) {
+  #intro { top: clamp(1.5rem, 6svh, 3.5rem); }
+  #intro h1 { font-size: clamp(3rem, 16vw, 4.4rem); }
+  .page__arrow { --tilt: -56deg; left: 90%; top: 22%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #page.is-landing :is(h1, p, #back, .page__arrow) { animation: fade 240ms linear both; }
+  #back { transition: none; }
+  @keyframes fade { from { opacity: 0; } }
+}
